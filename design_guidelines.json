@@ -1,0 +1,126 @@
+{
+  "theme": "Institutional Trust - Garuda Inspired",
+  "description": "A professional, credible, and serious design language suitable for an Indonesian National Assessment (ANBK-style) platform. It uses a high-contrast structural grayscale paired with Deep Navy and Burgundy (Garuda) accents to establish authority, trust, and focus.",
+  "colors": {
+    "primary": {
+      "DEFAULT": "#0A2540",
+      "description": "Deep Navy Blue - Authority and focus for primary actions and sidebar."
+    },
+    "accent": {
+      "DEFAULT": "#8B1538",
+      "description": "Burgundy/Deep Red - Garuda inspiration for alerts, active states, and primary highlights."
+    },
+    "warning": {
+      "DEFAULT": "#D97706",
+      "description": "Amber/Gold - Secondary Garuda color for warnings, doubt (ragu-ragu) actions, and pending states."
+    },
+    "background": {
+      "light": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "dark": "#0F172A",
+      "description": "Pristine white and off-white backgrounds to reduce eye strain during exams."
+    },
+    "text": {
+      "primary": "#0F172A",
+      "secondary": "#475569",
+      "muted": "#94A3B8"
+    }
+  },
+  "typography": {
+    "headings": {
+      "font": "Cabinet Grotesk, sans-serif",
+      "weights": ["500", "700", "800"],
+      "description": "Used for page titles, exam headers, and strong brand presence. Authoritative and modern. DO NOT USE INTER."
+    },
+    "body": {
+      "font": "IBM Plex Sans, sans-serif",
+      "weights": ["400", "500", "600"],
+      "description": "Highly legible for exam questions, technical data, and dashboards. Excellent numeral readability."
+    },
+    "report_kop": {
+      "font": "Merriweather, serif",
+      "description": "Classic serif used EXCLUSIVELY for the PDF Reports letterhead (KOP) to mimic official government documents."
+    }
+  },
+  "visual_enhancers": {
+    "shadows": "Subtle ambient shadows. Use `shadow-sm` on dashboard cards. Exam interface should be mostly flat to avoid distractions.",
+    "borders": "1px crisp borders (`border-slate-200`) on all cards and grid elements to separate data cleanly. Use 'Grid Borders (The Technical Look)' for dashboards.",
+    "radius": "Subtle roundness (`rounded-md` to `rounded-lg`). Max 8px border-radius to maintain an institutional, structured feel."
+  },
+  "layouts": {
+    "admin_dashboard": {
+      "pattern": "High Density Grid (Mode B)",
+      "structure": "Sidebar navigation + Top Header (User Profile) + Main Content Area.",
+      "cards": "Card-based summaries at the top for KPIs (Total Students, Active Exams). Data tables for User Import and Exam Package Management."
+    },
+    "proctor_dashboard": {
+      "pattern": "Tri-pane Monitoring Layout",
+      "structure": "Top bar (Active Token, Class Select) + Left Grid (Live Candidate Status Cards) + Right Panel (Real-time Cheating Alerts).",
+      "alerts": "Prioritized alert feed for cheating notifications with timestamps."
+    },
+    "student_exam_interface": {
+      "pattern": "Distraction-Free Focus Workspace",
+      "structure": "Sticky Top Bar (Exam Title, Live Timer, User Info) + Left/Center Main Content (Question & A-D Options) + Right Sidebar (Question Number Navigation Grid).",
+      "buttons": "Footer fixed controls: 'Sebelumnya' (Previous), 'Ragu-ragu' (Doubt - Amber), 'Selanjutnya' (Next).",
+      "state": "Visual lock-down. No external navigation links."
+    }
+  },
+  "components": {
+    "navigation": "Shadcn Sidebar or sticky Top Navigation. Never use fully transparent backgrounds. Use `backdrop-blur-xl bg-white/90`.",
+    "tables": "Shadcn Data Tables for User management and Score grouping. Must have clear borders and compact padding (`p-2`).",
+    "forms": "Shadcn Forms with strictly left-aligned labels. Use `Select` for class grouping and exam package status.",
+    "modals": "Shadcn Dialog for Excel imports and Manual Grading views. Must include an overlay `bg-black/50`.",
+    "notifications": "Sonner toasts for real-time alerts (auto-save success, cheating detected). Position: `top-right`.",
+    "badges": "For exam status (Active/Inactive) and question types (Literasi/Numerasi)."
+  },
+  "motion": {
+    "hover_states": "Crisp, fast transitions. `transition-colors duration-200`. Buttons should slightly darken on hover, not scale.",
+    "page_transitions": "Minimal. Fade-in for content changes to maintain a serious tone.",
+    "alerts": "Pulse animation `animate-pulse` on Proctor dashboard when a cheating alert is received."
+  },
+  "accessibility": {
+    "contrast": "Strict WCAG AA compliance. High contrast between text and background. Exam questions must be #0F172A on #FFFFFF.",
+    "focus": "Prominent focus rings `focus:ring-2 focus:ring-primary` on all interactive elements, especially exam answer choices.",
+    "reduced_motion": "Respect `prefers-reduced-motion`. All animations must be subtle."
+  },
+  "testing": {
+    "attributes": "All interactive elements MUST include `data-testid` (e.g., `data-testid=\"btn-next-question\"`, `data-testid=\"nav-admin-users\"`)."
+  },
+  "icons": {
+    "library": "lucide-react",
+    "usage": "Use strictly for functional representation (User, FileSpreadsheet, AlertTriangle, Clock, LogOut)."
+  },
+  "media": {
+    "image_urls": {
+      "login_background": {
+        "url": "https://images.pexels.com/photos/17565045/pexels-photo-17565045.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Modern school building for login screen background to establish credibility.",
+        "category": "backgrounds"
+      }
+    }
+  },
+  "footer": {
+    "text": "Tim Kurikulum (App by: eka sbn Artmedia)",
+    "style": "Text size `text-xs`, color `#8B1538` (Burgundy/Red), centered at the bottom of all layouts."
+  },
+  "instructions_to_main_agent": [
+    "This is a React .js project (not TypeScript). Ensure all components and files are generated as .jsx or .js.",
+    "Use Shadcn UI extensively. For tables, forms, buttons, dialogs, and select dropdowns.",
+    "Implement Sonner for toast notifications (auto-save status, cheating alerts).",
+    "Prioritize a clean, minimal, distraction-free layout for the 'Siswa' (Student) exam interface. The timer and question grid must always be visible.",
+    "For PDF report layouts (Admin/Guru/Siswa), construct a dedicated printable HTML/CSS view using standard Table layouts and the Merriweather font for the 'KOP' (Letterhead). Include placeholder sections for Principal and Teacher signatures.",
+    "Implement a strict 'Role-Based' routing structure (Admin, Guru, Pengawas, Siswa).",
+    "Ensure 'Siswa' interface has no external links to prevent accidental navigation away from the exam.",
+    "Never apply `transition: all`. Use specific transitions like `transition-colors` or `transition-opacity`."
+  ],
+  "universal_guidelines_for_main_agent": [
+    "You tend to converge toward generic outputs. Make creative, distinctive frontends that surprise and delight while maintaining the requested institutional professional tone.",
+    "Create depth through layered design elements with z-index hierarchy, but keep the exam interface extremely flat for focus.",
+    "Do not center align the app container, i.e., do not add `.App { text-align: center; }`.",
+    "Always use modern button styles (pill-shaped or sharp) with interaction animations & color relevant to the app style.",
+    "NEVER use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 for icons.",
+    "Every interaction needs micro-animations - hover states, transitions. Static = dead.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Missing categories = main agent will use placeholder text which is FORBIDDEN. Use the provided image URLs."
+  ]
+}
