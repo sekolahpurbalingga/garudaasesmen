@@ -882,28 +882,31 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN SISWA")
     y -= 30
     c.setFont("Helvetica", 10)
-    c.drawString(2*cm, y, f"Nama Siswa      : {s.get('user_name','')}"); y -= 14
-    c.drawString(2*cm, y, f"Kelas           : {s.get('kelas','')}"); y -= 14
-    c.drawString(2*cm, y, f"Mata Pelajaran  : {p.get('mata_pelajaran','')}"); y -= 24
-    # table
+    c.drawString(2*cm, y, f"Nama Siswa : {s.get('user_name','')}"); y -= 14
+    c.drawString(2*cm, y, f"Kelas      : {s.get('kelas','')}"); y -= 24
+    # table: No | Mata Pelajaran | N.Literasi | N.Numerasi | Nilai Akhir
     c.setFont("Helvetica-Bold", 10)
     c.drawString(2*cm, y, "No"); c.drawString(3*cm, y, "Mata Pelajaran")
-    c.drawString(9*cm, y, "Nilai Literasi"); c.drawString(12.5*cm, y, "Nilai Numerasi")
-    c.drawString(16*cm, y, "Jumlah"); c.drawString(18*cm, y, "Rata-rata")
+    c.drawString(9.5*cm, y, "Nilai Literasi")
+    c.drawString(13.5*cm, y, "Nilai Numerasi")
+    c.drawString(17.5*cm, y, "Nilai Akhir")
     y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 14
     c.setFont("Helvetica", 10)
-    nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0)
-    jum = nl + nn; rata = jum / 2
-    c.drawString(2*cm, y, "1"); c.drawString(3*cm, y, p.get("mata_pelajaran", "-"))
-    c.drawString(9*cm, y, f"{nl:.2f}"); c.drawString(12.5*cm, y, f"{nn:.2f}")
-    c.drawString(16*cm, y, f"{jum:.2f}"); c.drawString(18*cm, y, f"{rata:.2f}")
-    y -= 12; c.line(2*cm, y, width - 2*cm, y); y -= 24
-    # Centered date + right-aligned signature block
+    nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0); na = s.get("nilai_akhir", 0)
+    c.drawString(2*cm, y, "1"); c.drawString(3*cm, y, (p.get("mata_pelajaran") or "-")[:40])
+    c.drawString(9.5*cm, y, f"{nl:.2f}"); c.drawString(13.5*cm, y, f"{nn:.2f}"); c.drawString(17.5*cm, y, f"{na:.2f}")
+    y -= 10; c.line(2*cm, y, width - 2*cm, y); y -= 16
+    # Summary rows: Jumlah Nilai & Rata-rata
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(9.5*cm, y, "Jumlah Nilai"); c.drawString(17.5*cm, y, f"{na:.2f}"); y -= 14
+    c.drawString(9.5*cm, y, "Rata-rata"); c.drawString(17.5*cm, y, f"{na:.2f}"); y -= 4
+    c.line(2*cm, y, width - 2*cm, y); y -= 28
+    # Centered date
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"
     c.setFont("Helvetica", 10)
     c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
-    # Signature bottom-right after the table
+    # Bottom-right signature after summary
     c.setFont("Helvetica", 10)
     c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
     c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
@@ -936,37 +939,38 @@ async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
     c.setFont("Helvetica", 10)
     c.drawString(2*cm, y, f"Nama Siswa : {user['name']}"); y -= 14
     c.drawString(2*cm, y, f"Kelas      : {user.get('kelas','-')}"); y -= 24
-    # Header
+    # Header: No | Mata Pelajaran | N.Literasi | N.Numerasi | Nilai Akhir
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(2*cm, y, "No"); c.drawString(3*cm, y, "Mata Pelajaran")
-    c.drawString(9*cm, y, "N. Literasi"); c.drawString(12*cm, y, "N. Numerasi")
-    c.drawString(15.2*cm, y, "Jumlah"); c.drawString(17.6*cm, y, "Rata-rata")
+    c.drawString(2*cm, y, "No")
+    c.drawString(3*cm, y, "Mata Pelajaran")
+    c.drawString(9.5*cm, y, "Nilai Literasi")
+    c.drawString(13.5*cm, y, "Nilai Numerasi")
+    c.drawString(17.5*cm, y, "Nilai Akhir")
     y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 14
     c.setFont("Helvetica", 10)
-    total_lit = total_num = total_jum = total_rata = 0.0
+    total_akhir = 0.0
     for i, s in enumerate(sessions, 1):
-        if y < 6*cm: c.showPage(); y = height - 3*cm
+        if y < 7*cm: c.showPage(); y = height - 3*cm
         p = pmap.get(s["package_id"], {})
-        nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0)
-        jum = nl + nn; rata = jum / 2
+        nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0); na = s.get("nilai_akhir", 0)
         c.drawString(2*cm, y, str(i))
         c.drawString(3*cm, y, (p.get("mata_pelajaran") or "-")[:40])
-        c.drawString(9*cm, y, f"{nl:.2f}")
-        c.drawString(12*cm, y, f"{nn:.2f}")
-        c.drawString(15.2*cm, y, f"{jum:.2f}")
-        c.drawString(17.6*cm, y, f"{rata:.2f}")
-        total_lit += nl; total_num += nn; total_jum += jum; total_rata += rata
+        c.drawString(9.5*cm, y, f"{nl:.2f}")
+        c.drawString(13.5*cm, y, f"{nn:.2f}")
+        c.drawString(17.5*cm, y, f"{na:.2f}")
+        total_akhir += na
         y -= 14
-    # summary row
-    c.line(2*cm, y+4, width - 2*cm, y+4)
     n = max(1, len(sessions))
+    rata = total_akhir / n
+    # Close table + summary rows
+    y -= 2; c.line(2*cm, y, width - 2*cm, y); y -= 14
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(3*cm, y - 4, "RATA-RATA")
-    c.drawString(9*cm, y - 4, f"{total_lit/n:.2f}")
-    c.drawString(12*cm, y - 4, f"{total_num/n:.2f}")
-    c.drawString(15.2*cm, y - 4, f"{total_jum/n:.2f}")
-    c.drawString(17.6*cm, y - 4, f"{total_rata/n:.2f}")
-    y -= 12; c.line(2*cm, y, width - 2*cm, y); y -= 28
+    c.drawString(9.5*cm, y, "Jumlah Nilai")
+    c.drawString(17.5*cm, y, f"{total_akhir:.2f}")
+    y -= 14
+    c.drawString(9.5*cm, y, "Rata-rata")
+    c.drawString(17.5*cm, y, f"{rata:.2f}")
+    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 28
     # Centered date
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"

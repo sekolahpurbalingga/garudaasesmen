@@ -25,6 +25,8 @@ export default function SiswaExam() {
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState(null);
   const [reviewMode, setReviewMode] = useState(false);
+  const [violationAlert, setViolationAlert] = useState(null);
+  const [violationCount, setViolationCount] = useState(0);
   const answersRef = useRef({});
   const submittedRef = useRef(false);
 
@@ -69,7 +71,8 @@ export default function SiswaExam() {
     if (submitted) return;
     const violate = (kind, detail = "") => {
       api.post(`/exam/session/${sid}/violation`, { session_id: sid, kind, detail }).catch(()=>{});
-      toast.error(`Peringatan: ${kind}`, { duration: 3000 });
+      setViolationCount((c) => c + 1);
+      setViolationAlert({ kind, detail, at: new Date().toISOString() });
     };
     const onVis = () => { if (document.hidden) violate("tab_switch", "user hid the tab"); };
     const onBlur = () => violate("blur", "window lost focus");
@@ -280,6 +283,38 @@ export default function SiswaExam() {
             <Button variant="outline" className="flex-1" onClick={() => setReviewing(false)}>Batal</Button>
             <Button className="flex-1 text-white" style={{ background: "#8B1538" }} onClick={() => { setReviewing(false); doSubmit(false); }} data-testid="btn-submit-confirm">
               <Send className="w-4 h-4 mr-1" /> Ya, Kirim
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cheating warning modal — big, centered */}
+      <Dialog open={!!violationAlert} onOpenChange={(o) => { if (!o) setViolationAlert(null); }}>
+        <DialogContent className="max-w-lg border-4" style={{ borderColor: "#DC2626" }} data-testid="violation-modal">
+          <div className="text-center py-4">
+            <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-4 animate-pulse" style={{ background: "#FEE2E2" }}>
+              <AlertTriangle className="w-12 h-12" style={{ color: "#DC2626" }} />
+            </div>
+            <h2 className="font-display text-2xl font-extrabold mb-2" style={{ color: "#DC2626" }}>
+              PERINGATAN KECURANGAN!
+            </h2>
+            <p className="text-sm font-semibold text-slate-800 mb-3">
+              Anda terdeteksi melakukan: <span className="font-bold" style={{ color: "#DC2626" }}>
+                {({ tab_switch: "Berpindah Tab / Aplikasi", blur: "Keluar Fokus Halaman", copy: "Menyalin Konten", paste: "Menempel Konten", right_click: "Klik Kanan Mouse", fullscreen_exit: "Keluar Layar Penuh" })[violationAlert?.kind] || violationAlert?.kind}
+              </span>
+            </p>
+            <div className="p-4 rounded-md text-left text-sm mb-4" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
+              <p className="font-bold mb-2" style={{ color: "#991B1B" }}>DILARANG melakukan tindakan ini!</p>
+              <p className="text-slate-700 leading-relaxed">
+                Setiap pelanggaran <b>tercatat otomatis</b> dan langsung dilaporkan ke <b>guru & pengawas kelas</b>.
+                Pelanggaran berulang dapat menyebabkan asesmen Anda <b>dibatalkan</b>. Fokuslah pada pengerjaan
+                soal Anda tanpa berpindah halaman atau membuka aplikasi lain.
+              </p>
+            </div>
+            <div className="text-xs text-slate-500 mb-4">Total pelanggaran Anda: <span className="font-bold text-red-600">{violationCount}x</span></div>
+            <Button onClick={() => setViolationAlert(null)} data-testid="btn-understand"
+              className="w-full h-11 text-white font-semibold" style={{ background: "#DC2626" }}>
+              Saya Mengerti dan Berjanji Tidak Mengulangi
             </Button>
           </div>
         </DialogContent>

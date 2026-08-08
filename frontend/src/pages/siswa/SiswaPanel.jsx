@@ -10,8 +10,52 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { PlayCircle, FileDown, Clock, BookOpen, Trophy, CheckCircle2, Megaphone } from "lucide-react";
+import { PlayCircle, FileDown, Clock, BookOpen, Trophy, CheckCircle2, Megaphone, CalendarClock, Timer } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+
+function useCountdown(target) {
+  const [t, setT] = useState(() => Math.max(0, new Date(target).getTime() - Date.now()));
+  useEffect(() => {
+    if (!target) return;
+    const iv = setInterval(() => setT(Math.max(0, new Date(target).getTime() - Date.now())), 1000);
+    return () => clearInterval(iv);
+  }, [target]);
+  const d = Math.floor(t / 86400000);
+  const h = Math.floor((t % 86400000) / 3600000);
+  const m = Math.floor((t % 3600000) / 60000);
+  const s = Math.floor((t % 60000) / 1000);
+  return { d, h, m, s, done: t === 0 };
+}
+
+function CountdownCard({ pkg }) {
+  const { d, h, m, s, done } = useCountdown(pkg.jadwal_mulai);
+  return (
+    <div className="p-4 rounded-md border-2 border-dashed" style={{ borderColor: "#F59E0B", background: "linear-gradient(135deg, #FFFBEB, #FEF3C7)" }}>
+      <div className="flex items-center gap-2 mb-2">
+        <CalendarClock className="w-4 h-4" style={{ color: "#8B1538" }} />
+        <div className="font-semibold text-slate-900 text-sm">{pkg.name}</div>
+        <Badge variant="outline" className="text-[10px]">{pkg.kelas}</Badge>
+      </div>
+      <div className="text-xs text-slate-600 mb-2">
+        {pkg.mata_pelajaran} · {pkg.durasi_menit} menit ·
+        Mulai <span className="font-medium text-slate-800">{new Date(pkg.jadwal_mulai).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+      </div>
+      {done ? (
+        <div className="text-sm font-semibold text-emerald-700 flex items-center gap-1"><PlayCircle className="w-4 h-4" /> Sudah waktunya! Silakan mulai kerjakan</div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Timer className="w-4 h-4" style={{ color: "#8B1538" }} />
+          {[{v: d, l: "Hari"}, {v: h, l: "Jam"}, {v: m, l: "Menit"}, {v: s, l: "Detik"}].map((x, i) => (
+            <div key={i} className="px-2.5 py-1 rounded bg-white border border-amber-300 min-w-[54px] text-center">
+              <div className="font-mono text-lg font-bold" style={{ color: "#8B1538" }}>{String(x.v).padStart(2, "0")}</div>
+              <div className="text-[9px] uppercase tracking-wide text-slate-500">{x.l}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SiswaPanel() {
   const [pkgs, setPkgs] = useState([]);
@@ -41,11 +85,17 @@ export default function SiswaPanel() {
   };
 
   const done = mySessions.filter((s) => s.submitted);
-  const avg = done.length ? done.reduce((a, s) => a + (s.nilai_akhir || 0), 0) / done.length : 0;
   const best = done.length ? Math.max(...done.map((s) => s.nilai_akhir || 0)) : 0;
 
-  // Only show announcements for packages NOT yet done
   const announcePkgs = pkgs.filter((p) => !sessionFor(p.id)?.submitted);
+
+  // Upcoming packages (jadwal_mulai in the future, within 48 hours)
+  const now = Date.now();
+  const upcoming = pkgs.filter((p) => {
+    if (!p.jadwal_mulai) return false;
+    const t = new Date(p.jadwal_mulai).getTime();
+    return t > now && t - now < 48 * 3600 * 1000 && !sessionFor(p.id)?.submitted;
+  });
 
   const downloadBtn = done.length > 0 ? (
     <a href={`${API}/reports/siswa-lengkap`} target="_blank" rel="noreferrer" data-testid="btn-download-lengkap">
@@ -54,6 +104,10 @@ export default function SiswaPanel() {
       </Button>
     </a>
   ) : null;
+
+  // Compute totals for Riwayat table
+  const totalAkhir = done.reduce((a, s) => a + (s.nilai_akhir || 0), 0);
+  const rataAkhir = done.length ? totalAkhir / done.length : 0;
 
   return (
     <Layout title={`Beranda ${user?.name?.split(" ")[0] || "Siswa"}`} right={downloadBtn}>
@@ -72,6 +126,22 @@ export default function SiswaPanel() {
           <div><div className="text-[11px] uppercase tracking-wide text-slate-500">Nilai Terbaik</div><div className="text-2xl font-bold" style={{ color: "#8B1538" }}>{best.toFixed(1)}</div></div>
         </CardContent></Card>
       </div>
+
+      {/* H-1 Countdown Banner */}
+      {upcoming.length > 0 && (
+        <Card className="mb-6" style={{ borderColor: "#F59E0B", borderWidth: 2 }}>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <CalendarClock className="w-5 h-5" style={{ color: "#F59E0B" }} />
+              Paket Akan Datang — Countdown H-1
+              <Badge className="bg-amber-500 text-white text-[10px]">{upcoming.length}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid md:grid-cols-2 gap-3" data-testid="countdown-list">
+            {upcoming.map((p) => <CountdownCard key={p.id} pkg={p} />)}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Announcements — only paket yang belum dikerjakan */}
       {announcePkgs.length > 0 && (
@@ -145,7 +215,7 @@ export default function SiswaPanel() {
         })}
       </div>
 
-      {/* Riwayat nilai — table style */}
+      {/* Riwayat nilai — matches PDF format */}
       {done.length > 0 && (
         <>
           <h2 className="font-display text-lg font-bold mb-3 flex items-center gap-2 text-slate-800"><Trophy className="w-5 h-5" style={{ color: "#8B1538" }} /> Riwayat Nilai Saya</h2>
@@ -156,47 +226,29 @@ export default function SiswaPanel() {
                   <TableRow>
                     <TableHead className="w-12">No</TableHead>
                     <TableHead>Mata Pelajaran</TableHead>
-                    <TableHead>Paket</TableHead>
-                    <TableHead className="text-center">N. Literasi</TableHead>
-                    <TableHead className="text-center">N. Numerasi</TableHead>
-                    <TableHead className="text-center">Jumlah</TableHead>
-                    <TableHead className="text-center">Rata-rata</TableHead>
-                    <TableHead className="text-center">Tanggal</TableHead>
+                    <TableHead className="text-center">Nilai Literasi</TableHead>
+                    <TableHead className="text-center">Nilai Numerasi</TableHead>
+                    <TableHead className="text-center">Nilai Akhir</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {done.map((s, i) => {
-                    const nl = s.nilai_literasi || 0, nn = s.nilai_numerasi || 0;
-                    const jum = nl + nn, rata = jum / 2;
-                    return (
-                      <TableRow key={s.id}>
-                        <TableCell>{i + 1}</TableCell>
-                        <TableCell className="font-medium">{s.mata_pelajaran || "-"}</TableCell>
-                        <TableCell className="text-sm text-slate-500">{s.package_name}</TableCell>
-                        <TableCell className="text-center">{nl.toFixed(2)}</TableCell>
-                        <TableCell className="text-center">{nn.toFixed(2)}</TableCell>
-                        <TableCell className="text-center font-semibold">{jum.toFixed(2)}</TableCell>
-                        <TableCell className="text-center font-bold" style={{ color: "#8B1538" }}>{rata.toFixed(2)}</TableCell>
-                        <TableCell className="text-center text-xs text-slate-500">{s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-"}</TableCell>
-                      </TableRow>
-                    );
-                  })}
-                  {done.length > 1 && (() => {
-                    const totalLit = done.reduce((a, s) => a + (s.nilai_literasi || 0), 0);
-                    const totalNum = done.reduce((a, s) => a + (s.nilai_numerasi || 0), 0);
-                    const n = done.length;
-                    const jumAvg = (totalLit + totalNum) / n;
-                    return (
-                      <TableRow className="bg-slate-50 font-semibold">
-                        <TableCell colSpan={3} className="text-right">RATA-RATA</TableCell>
-                        <TableCell className="text-center">{(totalLit / n).toFixed(2)}</TableCell>
-                        <TableCell className="text-center">{(totalNum / n).toFixed(2)}</TableCell>
-                        <TableCell className="text-center">{jumAvg.toFixed(2)}</TableCell>
-                        <TableCell className="text-center" style={{ color: "#8B1538" }}>{(jumAvg / 2).toFixed(2)}</TableCell>
-                        <TableCell></TableCell>
-                      </TableRow>
-                    );
-                  })()}
+                  {done.map((s, i) => (
+                    <TableRow key={s.id}>
+                      <TableCell>{i + 1}</TableCell>
+                      <TableCell className="font-medium">{s.mata_pelajaran || s.package_name || "-"}</TableCell>
+                      <TableCell className="text-center">{(s.nilai_literasi || 0).toFixed(2)}</TableCell>
+                      <TableCell className="text-center">{(s.nilai_numerasi || 0).toFixed(2)}</TableCell>
+                      <TableCell className="text-center font-bold" style={{ color: "#8B1538" }}>{(s.nilai_akhir || 0).toFixed(2)}</TableCell>
+                    </TableRow>
+                  ))}
+                  <TableRow className="bg-slate-50 font-semibold">
+                    <TableCell colSpan={4} className="text-right">Jumlah Nilai</TableCell>
+                    <TableCell className="text-center">{totalAkhir.toFixed(2)}</TableCell>
+                  </TableRow>
+                  <TableRow className="bg-slate-50 font-bold">
+                    <TableCell colSpan={4} className="text-right">Rata-rata</TableCell>
+                    <TableCell className="text-center" style={{ color: "#8B1538" }}>{rataAkhir.toFixed(2)}</TableCell>
+                  </TableRow>
                 </TableBody>
               </Table>
             </CardContent>
