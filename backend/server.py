@@ -24,6 +24,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import cm
 from reportlab.lib import colors
+from reportlab.platypus import Table, TableStyle
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -113,6 +114,8 @@ class SettingsIn(BaseModel):
     kop_line1: Optional[str] = None
     kop_line2: Optional[str] = None
     kop_line3: Optional[str] = None
+    email: Optional[str] = None
+    website: Optional[str] = None
     hero_headline: Optional[str] = None
     hero_subheadline: Optional[str] = None
     hero_image_url: Optional[str] = None
@@ -216,11 +219,30 @@ async def admin_dashboard(user=Depends(require_role("admin"))):
                 {"$group": {"_id": "$kelas", "count": {"$sum": 1}}},
                 {"$sort": {"_id": 1}}]
     per_kelas = [{"kelas": doc["_id"], "count": doc["count"]} async for doc in db.users.aggregate(pipeline)]
+    # Pengawas aktif (updated in last 5 min)
+    from datetime import timedelta as _td
+    cutoff = (datetime.now(timezone.utc) - _td(minutes=5)).isoformat()
+    pengawas_docs = await db.users.find({"role": "pengawas"}, {"_id": 0, "password_hash": 0}).to_list(200)
+    pkg_ids = list({u.get("watching_package_id") for u in pengawas_docs if u.get("watching_package_id")})
+    pkgs_map = {p["id"]: p async for p in db.packages.find({"id": {"$in": pkg_ids}}, {"_id": 0})}
+    pengawas_aktif = []
+    for u in pengawas_docs:
+        wpid = u.get("watching_package_id"); wat = u.get("watching_at")
+        aktif = bool(wat and wat >= cutoff)
+        pkg = pkgs_map.get(wpid) if wpid else None
+        pengawas_aktif.append({
+            "id": u["id"], "name": u["name"], "username": u["username"],
+            "aktif": aktif, "watching_package": pkg.get("name") if pkg else None,
+            "watching_kelas": pkg.get("kelas") if pkg else None,
+            "watching_at": wat,
+        })
+    pengawas_aktif.sort(key=lambda x: (not x["aktif"], x["name"]))
     return {
         "counts": {"guru": guru, "pengawas": pengawas, "siswa": siswa, "admin": admin_c,
                    "total_paket": total_pkg, "paket_aktif": pkg_aktif, "paket_nonaktif": pkg_nonaktif,
-                   "total_soal": total_soal},
+                   "total_soal": total_soal, "pengawas_aktif": sum(1 for x in pengawas_aktif if x["aktif"])},
         "siswa_per_kelas": per_kelas,
+        "pengawas_list": pengawas_aktif,
     }
 
 # ---------- Guru Class Analytics ----------
@@ -321,6 +343,16 @@ async def import_users(file: UploadFile = File(...), user=Depends(require_role("
         }
         await db.users.insert_one(doc); created += 1
     return {"created": created, "skipped": skipped}
+
+@api.get("/admin/users/export")
+async def export_users(user=Depends(require_role("admin"))):
+    users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(5000)
+    rows = [{"Username": u.get("username"), "Nama": u.get("name"), "Peran": u.get("role"),
+             "Kelas": u.get("kelas") or "", "Dibuat": u.get("created_at", "")[:10]} for u in users]
+    df = pd.DataFrame(rows)
+    buf = io.BytesIO(); df.to_excel(buf, index=False); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=daftar_pengguna.xlsx"})
 
 @api.get("/admin/users/template")
 async def users_template():
@@ -583,6 +615,8 @@ async def submit_exam(sid: str, user=Depends(require_role("siswa"))):
 # ---------- Pengawas ----------
 @api.get("/pengawas/activity")
 async def pengawas_activity(package_id: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    if user["role"] == "pengawas":
+        await db.users.update_one({"id": user["id"]}, {"$set": {"watching_package_id": package_id, "watching_at": now_iso()}})
     sessions = await db.exam_sessions.find({"package_id": package_id}, {"_id": 0, "answers": 0}).to_list(500)
     qs_total = await db.questions.count_documents({"package_id": package_id})
     for s in sessions:
@@ -768,9 +802,20 @@ def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
     c.drawCentredString(width/2, y_start - 30, settings.get("school_name") or "NAMA SEKOLAH")
     c.setFont("Helvetica", 9)
     c.drawCentredString(width/2, y_start - 44, settings.get("school_address") or "Alamat Sekolah")
+    contact_line = ""
+    if settings.get("email"): contact_line += f"Email: {settings['email']}"
+    if settings.get("website"):
+        if contact_line: contact_line += "  |  "
+        contact_line += f"Website: {settings['website']}"
+    if contact_line:
+        c.setFont("Helvetica-Oblique", 8)
+        c.drawCentredString(width/2, y_start - 56, contact_line)
+        line_y = y_start - 63
+    else:
+        line_y = y_start - 52
     c.setStrokeColor(colors.black); c.setLineWidth(1.5)
-    c.line(2*cm, y_start - 52, width - 2*cm, y_start - 52)
-    c.setLineWidth(0.5); c.line(2*cm, y_start - 55, width - 2*cm, y_start - 55)
+    c.line(2*cm, line_y, width - 2*cm, line_y)
+    c.setLineWidth(0.5); c.line(2*cm, line_y - 3, width - 2*cm, line_y - 3)
 
 @api.get("/reports/nilai/{package_id}")
 async def report_nilai(package_id: str, user=Depends(require_role("guru", "admin"))):
@@ -877,36 +922,44 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     settings = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
     buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=A4); width, height = A4
     _draw_kop(c, settings, height - 2*cm)
-    y = height - 5*cm
+    y = height - 5.5*cm
     c.setFont("Helvetica-Bold", 13)
     c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN SISWA")
     y -= 30
     c.setFont("Helvetica", 10)
     c.drawString(2*cm, y, f"Nama Siswa : {s.get('user_name','')}"); y -= 14
-    c.drawString(2*cm, y, f"Kelas      : {s.get('kelas','')}"); y -= 24
-    # table: No | Mata Pelajaran | N.Literasi | N.Numerasi | Nilai Akhir
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(2*cm, y, "No"); c.drawString(3*cm, y, "Mata Pelajaran")
-    c.drawString(9.5*cm, y, "Nilai Literasi")
-    c.drawString(13.5*cm, y, "Nilai Numerasi")
-    c.drawString(17.5*cm, y, "Nilai Akhir")
-    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 14
-    c.setFont("Helvetica", 10)
+    c.drawString(2*cm, y, f"Kelas      : {s.get('kelas','')}"); y -= 20
     nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0); na = s.get("nilai_akhir", 0)
-    c.drawString(2*cm, y, "1"); c.drawString(3*cm, y, (p.get("mata_pelajaran") or "-")[:40])
-    c.drawString(9.5*cm, y, f"{nl:.2f}"); c.drawString(13.5*cm, y, f"{nn:.2f}"); c.drawString(17.5*cm, y, f"{na:.2f}")
-    y -= 10; c.line(2*cm, y, width - 2*cm, y); y -= 16
-    # Summary rows: Jumlah Nilai & Rata-rata
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(9.5*cm, y, "Jumlah Nilai"); c.drawString(17.5*cm, y, f"{na:.2f}"); y -= 14
-    c.drawString(9.5*cm, y, "Rata-rata"); c.drawString(17.5*cm, y, f"{na:.2f}"); y -= 4
-    c.line(2*cm, y, width - 2*cm, y); y -= 28
-    # Centered date
+    data = [
+        ["No", "Mata Pelajaran", "Nilai Literasi", "Nilai Numerasi", "Nilai Akhir"],
+        ["1", (p.get("mata_pelajaran") or "-")[:40], f"{nl:.2f}", f"{nn:.2f}", f"{na:.2f}"],
+        ["", "Jumlah Nilai", "", "", f"{na:.2f}"],
+        ["", "Rata-rata", "", "", f"{na:.2f}"],
+    ]
+    t = Table(data, colWidths=[1*cm, 7.5*cm, 3.2*cm, 3.2*cm, 2.6*cm])
+    NAVY = colors.HexColor("#0A2540"); LIGHT = colors.HexColor("#F1F5F9"); AMBER = colors.HexColor("#FEF3C7")
+    t.setStyle(TableStyle([
+        ("GRID", (0,0), (-1,-1), 0.75, NAVY),
+        ("BACKGROUND", (0,0), (-1,0), NAVY),
+        ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
+        ("FONTNAME", (0,-2), (-1,-1), "Helvetica-Bold"),
+        ("BACKGROUND", (0,-2), (-1,-1), LIGHT),
+        ("BACKGROUND", (-1,-2), (-1,-1), AMBER),
+        ("ALIGN", (0,0), (0,-1), "CENTER"),
+        ("ALIGN", (2,0), (-1,-1), "CENTER"),
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("FONTSIZE", (0,0), (-1,-1), 10),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 6),
+        ("TOPPADDING", (0,0), (-1,-1), 6),
+    ]))
+    tw, th = t.wrap(width - 4*cm, y)
+    t.drawOn(c, 2*cm, y - th)
+    y = y - th - 24
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"
     c.setFont("Helvetica", 10)
     c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
-    # Bottom-right signature after summary
     c.setFont("Helvetica", 10)
     c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
     c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
@@ -932,51 +985,49 @@ async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
     settings = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
     buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=A4); width, height = A4
     _draw_kop(c, settings, height - 2*cm)
-    y = height - 5*cm
+    y = height - 5.5*cm
     c.setFont("Helvetica-Bold", 13)
     c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN SISWA")
     y -= 30
     c.setFont("Helvetica", 10)
     c.drawString(2*cm, y, f"Nama Siswa : {user['name']}"); y -= 14
-    c.drawString(2*cm, y, f"Kelas      : {user.get('kelas','-')}"); y -= 24
-    # Header: No | Mata Pelajaran | N.Literasi | N.Numerasi | Nilai Akhir
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(2*cm, y, "No")
-    c.drawString(3*cm, y, "Mata Pelajaran")
-    c.drawString(9.5*cm, y, "Nilai Literasi")
-    c.drawString(13.5*cm, y, "Nilai Numerasi")
-    c.drawString(17.5*cm, y, "Nilai Akhir")
-    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 14
-    c.setFont("Helvetica", 10)
+    c.drawString(2*cm, y, f"Kelas      : {user.get('kelas','-')}"); y -= 20
+    # Build table
+    header = ["No", "Mata Pelajaran", "Nilai Literasi", "Nilai Numerasi", "Nilai Akhir"]
+    rows = [header]
     total_akhir = 0.0
     for i, s in enumerate(sessions, 1):
-        if y < 7*cm: c.showPage(); y = height - 3*cm
         p = pmap.get(s["package_id"], {})
         nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0); na = s.get("nilai_akhir", 0)
-        c.drawString(2*cm, y, str(i))
-        c.drawString(3*cm, y, (p.get("mata_pelajaran") or "-")[:40])
-        c.drawString(9.5*cm, y, f"{nl:.2f}")
-        c.drawString(13.5*cm, y, f"{nn:.2f}")
-        c.drawString(17.5*cm, y, f"{na:.2f}")
+        rows.append([str(i), (p.get("mata_pelajaran") or "-")[:40], f"{nl:.2f}", f"{nn:.2f}", f"{na:.2f}"])
         total_akhir += na
-        y -= 14
-    n = max(1, len(sessions))
-    rata = total_akhir / n
-    # Close table + summary rows
-    y -= 2; c.line(2*cm, y, width - 2*cm, y); y -= 14
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(9.5*cm, y, "Jumlah Nilai")
-    c.drawString(17.5*cm, y, f"{total_akhir:.2f}")
-    y -= 14
-    c.drawString(9.5*cm, y, "Rata-rata")
-    c.drawString(17.5*cm, y, f"{rata:.2f}")
-    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 28
-    # Centered date
+    n = max(1, len(sessions)); rata = total_akhir / n
+    rows.append(["", "Jumlah Nilai", "", "", f"{total_akhir:.2f}"])
+    rows.append(["", "Rata-rata", "", "", f"{rata:.2f}"])
+    t = Table(rows, colWidths=[1*cm, 7.5*cm, 3.2*cm, 3.2*cm, 2.6*cm])
+    NAVY = colors.HexColor("#0A2540"); LIGHT = colors.HexColor("#F1F5F9"); AMBER = colors.HexColor("#FEF3C7")
+    t.setStyle(TableStyle([
+        ("GRID", (0,0), (-1,-1), 0.75, NAVY),
+        ("BACKGROUND", (0,0), (-1,0), NAVY),
+        ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
+        ("FONTNAME", (0,-2), (-1,-1), "Helvetica-Bold"),
+        ("BACKGROUND", (0,-2), (-1,-1), LIGHT),
+        ("BACKGROUND", (-1,-2), (-1,-1), AMBER),
+        ("ALIGN", (0,0), (0,-1), "CENTER"),
+        ("ALIGN", (2,0), (-1,-1), "CENTER"),
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("FONTSIZE", (0,0), (-1,-1), 10),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 6),
+        ("TOPPADDING", (0,0), (-1,-1), 6),
+    ]))
+    tw, th = t.wrap(width - 4*cm, y - 5*cm)
+    t.drawOn(c, 2*cm, y - th)
+    y = y - th - 24
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"
     c.setFont("Helvetica", 10)
     c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
-    # Bottom-right signature
     c.setFont("Helvetica", 10)
     c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
     c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")

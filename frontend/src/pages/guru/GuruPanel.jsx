@@ -36,7 +36,8 @@ export default function GuruPanel() {
 // ============ Paket Soal ============
 function PackagesTabView() {
   const [pkgs, setPkgs] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const [selectedId, setSelectedId] = useState("");
+  const selected = pkgs.find((p) => p.id === selectedId) || null;
   const [creating, setCreating] = useState(false);
   const emptyForm = { name: "", mata_pelajaran: "", kelas: "", durasi_menit: 60, persen_literasi: 50, persen_numerasi: 50, status: "nonaktif" };
   const [form, setForm] = useState(emptyForm);
@@ -49,69 +50,66 @@ function PackagesTabView() {
     try {
       const r = await api.post("/packages", form);
       toast.success("Paket dibuat"); setCreating(false); setForm(emptyForm);
-      loadPkgs(); setSelected(r.data);
+      await loadPkgs(); setSelectedId(r.data.id);
     } catch { toast.error("Gagal membuat"); }
   };
   const setStatus = async (id, status) => {
     const fd = new FormData(); fd.append("status", status);
-    await api.patch(`/packages/${id}/status`, fd); loadPkgs();
-    if (selected?.id === id) setSelected({...selected, status});
+    await api.patch(`/packages/${id}/status`, fd); await loadPkgs();
   };
-  const delPkg = async (id) => { if (!window.confirm("Hapus paket & semua soalnya?")) return; await api.delete(`/packages/${id}`); loadPkgs(); if (selected?.id === id) setSelected(null); };
+  const delPkg = async (id) => { if (!window.confirm("Hapus paket & semua soalnya?")) return; await api.delete(`/packages/${id}`); await loadPkgs(); if (selectedId === id) setSelectedId(""); };
   const duplicate = async (id) => {
-    const kelas = window.prompt("Duplikat untuk kelas apa?"); if (!kelas) return;
+    const kelas = window.prompt("Duplikat untuk kelas apa?", "7A"); if (!kelas) return;
     const fd = new FormData(); fd.append("kelas", kelas);
     await api.post(`/packages/${id}/duplicate`, fd); toast.success("Terduplikat"); loadPkgs();
   };
 
   return (
-    <div className="grid lg:grid-cols-[380px_1fr] gap-6">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Paket Soal Saya</CardTitle>
-          <Dialog open={creating} onOpenChange={setCreating}>
-            <DialogTrigger asChild><Button size="sm" data-testid="btn-create-package"><Plus className="w-4 h-4 mr-1" /> Baru</Button></DialogTrigger>
-            <DialogContent>
-              <DialogHeader><DialogTitle>Buat Paket Soal</DialogTitle></DialogHeader>
-              <form onSubmit={createPkg} className="space-y-3">
-                <div><Label>Nama Paket</Label><Input data-testid="input-pkg-name" value={form.name} onChange={(e)=>setForm({...form, name: e.target.value})} required /></div>
-                <div><Label>Mata Pelajaran</Label><Input value={form.mata_pelajaran} onChange={(e)=>setForm({...form, mata_pelajaran: e.target.value})} required /></div>
-                <div><Label>Kelas</Label><Input value={form.kelas} onChange={(e)=>setForm({...form, kelas: e.target.value})} placeholder="6A" required /></div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div><Label>Durasi (menit)</Label><Input type="number" value={form.durasi_menit} onChange={(e)=>setForm({...form, durasi_menit: parseInt(e.target.value)||60})} /></div>
-                  <div><Label>% Literasi</Label><Input type="number" value={form.persen_literasi} onChange={(e)=>setForm({...form, persen_literasi: parseFloat(e.target.value)||0})} /></div>
-                  <div><Label>% Numerasi</Label><Input type="number" value={form.persen_numerasi} onChange={(e)=>setForm({...form, persen_numerasi: parseFloat(e.target.value)||0})} /></div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div><Label>Jadwal Mulai</Label><Input type="datetime-local" value={form.jadwal_mulai || ""} onChange={(e)=>setForm({...form, jadwal_mulai: e.target.value})} /></div>
-                  <div><Label>Jadwal Selesai</Label><Input type="datetime-local" value={form.jadwal_selesai || ""} onChange={(e)=>setForm({...form, jadwal_selesai: e.target.value})} /></div>
-                </div>
-                <Button type="submit" className="w-full" data-testid="btn-save-package">Simpan</Button>
-              </form>
-            </DialogContent>
-          </Dialog>
-        </CardHeader>
-        <CardContent className="space-y-2 max-h-[70vh] overflow-y-auto">
-          {pkgs.length === 0 && <p className="text-sm text-slate-500">Belum ada paket. Klik "Baru".</p>}
-          {pkgs.map((p) => (
-            <button key={p.id} onClick={() => setSelected(p)} data-testid={`pkg-${p.id}`}
-                    className={`w-full text-left p-3 rounded-md border transition-colors ${selected?.id === p.id ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`}>
-              <div className="flex items-center justify-between">
-                <div className="font-medium text-sm">{p.name}</div>
-                <Badge variant={p.status === "aktif" ? "default" : "secondary"} className="text-[10px]">{p.status}</Badge>
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        <Select value={selectedId} onValueChange={setSelectedId}>
+          <SelectTrigger className="w-[440px]" data-testid="select-pkg-manage"><SelectValue placeholder="Pilih paket soal untuk dikelola" /></SelectTrigger>
+          <SelectContent>
+            {pkgs.length === 0 && <div className="p-3 text-xs text-slate-500">Belum ada paket. Klik "Buat Paket Baru".</div>}
+            {pkgs.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                <span className="flex items-center gap-2">
+                  <span>{p.name}</span>
+                  <span className="text-xs text-slate-500">— {p.mata_pelajaran} · Kelas {p.kelas}</span>
+                  <span className={`text-[9px] px-1.5 rounded ${p.status === "aktif" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{p.status}</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Dialog open={creating} onOpenChange={setCreating}>
+          <DialogTrigger asChild><Button size="sm" data-testid="btn-create-package"><Plus className="w-4 h-4 mr-1" /> Buat Paket Baru</Button></DialogTrigger>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Buat Paket Soal</DialogTitle></DialogHeader>
+            <form onSubmit={createPkg} className="space-y-3">
+              <div><Label>Nama Paket</Label><Input data-testid="input-pkg-name" value={form.name} onChange={(e)=>setForm({...form, name: e.target.value})} required /></div>
+              <div><Label>Mata Pelajaran</Label><Input value={form.mata_pelajaran} onChange={(e)=>setForm({...form, mata_pelajaran: e.target.value})} required /></div>
+              <div><Label>Kelas</Label><Input value={form.kelas} onChange={(e)=>setForm({...form, kelas: e.target.value})} placeholder="7A" required /></div>
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label>Durasi (menit)</Label><Input type="number" value={form.durasi_menit} onChange={(e)=>setForm({...form, durasi_menit: parseInt(e.target.value)||60})} /></div>
+                <div><Label>% Literasi</Label><Input type="number" value={form.persen_literasi} onChange={(e)=>setForm({...form, persen_literasi: parseFloat(e.target.value)||0})} /></div>
+                <div><Label>% Numerasi</Label><Input type="number" value={form.persen_numerasi} onChange={(e)=>setForm({...form, persen_numerasi: parseFloat(e.target.value)||0})} /></div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">{p.mata_pelajaran} · Kelas {p.kelas} · Token <span className="font-mono">{p.token}</span></div>
-            </button>
-          ))}
-        </CardContent>
-      </Card>
-      <div>
-        {!selected ? (
-          <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di kiri untuk mengelola soal</CardContent></Card>
-        ) : (
-          <PackageDetail pkg={selected} onDelete={() => delPkg(selected.id)} onStatus={(s)=>setStatus(selected.id, s)} onDuplicate={()=>duplicate(selected.id)} />
-        )}
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Jadwal Mulai</Label><Input type="datetime-local" value={form.jadwal_mulai || ""} onChange={(e)=>setForm({...form, jadwal_mulai: e.target.value})} /></div>
+                <div><Label>Jadwal Selesai</Label><Input type="datetime-local" value={form.jadwal_selesai || ""} onChange={(e)=>setForm({...form, jadwal_selesai: e.target.value})} /></div>
+              </div>
+              <Button type="submit" className="w-full" data-testid="btn-save-package">Simpan</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
+
+      {!selected ? (
+        <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di dropdown di atas untuk mengelola soal</CardContent></Card>
+      ) : (
+        <PackageDetail pkg={selected} onDelete={() => delPkg(selected.id)} onStatus={(s)=>setStatus(selected.id, s)} onDuplicate={()=>duplicate(selected.id)} />
+      )}
     </div>
   );
 }
@@ -188,25 +186,46 @@ function QuestionsTab({ pkg }) {
             Belum ada soal. Klik <span className="font-semibold">"Tambah Soal"</span> atau <span className="font-semibold">"Import Excel"</span> di atas.
           </div>
         ) : (
-          <Table>
-            <TableHeader><TableRow><TableHead>No</TableHead><TableHead>Kelompok</TableHead><TableHead>Bentuk</TableHead><TableHead>Soal</TableHead><TableHead>Kunci</TableHead><TableHead>Skor</TableHead><TableHead></TableHead></TableRow></TableHeader>
-            <TableBody>
-              {qs.map((q) => (
-                <TableRow key={q.id}>
-                  <TableCell>{q.nomor}</TableCell>
-                  <TableCell><Badge variant="outline" className="text-[10px]">{q.kelompok}</Badge></TableCell>
-                  <TableCell><Badge variant="secondary" className="text-[10px]">{q.bentuk}</Badge></TableCell>
-                  <TableCell className="max-w-[380px] truncate text-sm">{q.teks}</TableCell>
-                  <TableCell className="font-mono text-xs">{q.kunci}</TableCell>
-                  <TableCell>{q.score}</TableCell>
-                  <TableCell className="text-right space-x-1">
+          <div className="space-y-3">
+            {qs.map((q) => (
+              <div key={q.id} className="border border-slate-200 rounded-md p-4 hover:border-slate-400 transition-colors">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-md flex items-center justify-center text-white font-bold text-sm shrink-0" style={{ background: "#0A2540" }}>{q.nomor}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <Badge variant="outline" className="text-[10px]">{q.kelompok}</Badge>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {q.bentuk === "pg" ? "Pilihan Ganda" : q.bentuk === "isian" ? "Isian Singkat" : "Uraian"}
+                      </Badge>
+                      <span className="text-[11px] text-slate-500">Skor: <span className="font-semibold text-slate-700">{q.score}</span></span>
+                      {q.kunci && <span className="text-[11px] text-slate-500">Kunci: <span className="font-mono font-bold text-emerald-700">{q.kunci}</span></span>}
+                    </div>
+                    <div className="text-sm text-slate-800 whitespace-pre-wrap mb-2">{q.teks}</div>
+                    {q.bentuk === "pg" && (
+                      <div className="grid sm:grid-cols-2 gap-1.5 mt-2">
+                        {["A", "B", "C", "D"].map((letter) => {
+                          const text = q[`pilihan_${letter.toLowerCase()}`];
+                          if (!text) return null;
+                          const isKey = String(q.kunci).toUpperCase() === letter;
+                          return (
+                            <div key={letter} className={`flex items-start gap-2 p-2 rounded text-sm ${isKey ? "bg-emerald-50 border border-emerald-300" : "bg-slate-50 border border-slate-200"}`}>
+                              <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs shrink-0 ${isKey ? "bg-emerald-600 text-white" : "bg-white border border-slate-300 text-slate-700"}`}>{letter}</span>
+                              <span className="text-slate-800">{text}</span>
+                              {isKey && <span className="ml-auto text-[10px] font-bold text-emerald-700">✓ KUNCI</span>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1 shrink-0">
                     <Button size="sm" variant="ghost" onClick={() => openEdit(q)} data-testid={`btn-edit-q-${q.nomor}`}><Edit className="w-3.5 h-3.5" /></Button>
                     <Button size="sm" variant="ghost" onClick={() => del(q.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
 
         <Dialog open={openForm} onOpenChange={setOpenForm}>

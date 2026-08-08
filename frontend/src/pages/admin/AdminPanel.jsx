@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useSettings } from "@/context/SettingsContext";
-import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon, FileSpreadsheet, Mail, Globe } from "lucide-react";
 
 export default function AdminPanel() {
   return (
@@ -36,7 +36,7 @@ function DashboardTab() {
   const [data, setData] = useState(null);
   useEffect(() => { (async () => setData((await api.get("/admin/dashboard")).data))(); }, []);
   if (!data) return <div className="py-12 text-center text-slate-500 text-sm">Memuat dashboard...</div>;
-  const { counts, siswa_per_kelas } = data;
+  const { counts, siswa_per_kelas, pengawas_list } = data;
   const stats = [
     { label: "Jumlah Guru", value: counts.guru, icon: <GraduationCap className="w-5 h-5" />, color: "text-blue-700", bg: "bg-blue-100" },
     { label: "Jumlah Pengawas", value: counts.pengawas, icon: <ClipboardCheck className="w-5 h-5" />, color: "text-amber-700", bg: "bg-amber-100" },
@@ -61,28 +61,64 @@ function DashboardTab() {
         ))}
       </div>
 
-      <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><BookOpen className="w-4 h-4" /> Distribusi Siswa Per Kelas</CardTitle></CardHeader>
-        <CardContent>
-          {siswa_per_kelas.length === 0 ? (
-            <div className="text-center py-8 text-slate-500 text-sm">Belum ada data siswa dengan kelas terisi</div>
-          ) : (
-            <div className="space-y-3">
-              {siswa_per_kelas.map((k) => (
-                <div key={k.kelas} className="flex items-center gap-3">
-                  <div className="w-16 text-sm font-semibold text-slate-800">Kelas {k.kelas}</div>
-                  <div className="flex-1 h-8 bg-slate-100 rounded-md overflow-hidden relative">
-                    <div className="h-full flex items-center px-3 text-white text-sm font-semibold transition-all"
-                         style={{ width: `${(k.count / maxK) * 100}%`, background: "linear-gradient(90deg, #0A2540, #1e3a8a)" }}>
-                      {k.count} siswa
+      <div className="grid lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><BookOpen className="w-4 h-4" /> Distribusi Siswa Per Kelas</CardTitle></CardHeader>
+          <CardContent>
+            {siswa_per_kelas.length === 0 ? (
+              <div className="text-center py-8 text-slate-500 text-sm">Belum ada data siswa dengan kelas terisi</div>
+            ) : (
+              <div className="flex items-end justify-around gap-3 h-[240px] pt-4">
+                {siswa_per_kelas.map((k) => {
+                  const h = (k.count / maxK) * 100;
+                  return (
+                    <div key={k.kelas} className="flex-1 flex flex-col items-center gap-2">
+                      <div className="text-sm font-bold text-slate-800">{k.count}</div>
+                      <div className="w-full flex items-end justify-center" style={{ height: "180px" }}>
+                        <div className="w-full rounded-t-md transition-all shadow-sm" style={{
+                          height: `${h}%`, minHeight: "6px",
+                          background: "linear-gradient(180deg, #1e3a8a 0%, #0A2540 100%)"
+                        }} title={`${k.count} siswa`} />
+                      </div>
+                      <div className="text-xs font-semibold text-slate-700">Kelas {k.kelas}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><ClipboardCheck className="w-4 h-4" /> Pengawas Aktif <Badge className="bg-emerald-600 text-[10px]">{counts.pengawas_aktif || 0}</Badge></CardTitle></CardHeader>
+          <CardContent className="p-0">
+            {(pengawas_list || []).length === 0 ? (
+              <div className="text-center py-8 text-slate-500 text-sm">Belum ada pengawas terdaftar</div>
+            ) : (
+              <div className="divide-y divide-slate-200 max-h-[240px] overflow-y-auto">
+                {pengawas_list.map((p) => (
+                  <div key={p.id} className="p-3 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                         style={{ background: p.aktif ? "#059669" : "#94A3B8" }}>
+                      {p.name.split(" ").map((x)=>x[0]).slice(0,2).join("").toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <div className="font-semibold text-sm truncate">{p.name}</div>
+                        {p.aktif ? <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />Online</span>
+                                  : <span className="text-[10px] text-slate-400">Offline</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {p.watching_package ? <>Mengawasi: <span className="font-medium text-slate-700">{p.watching_package}</span> <Badge variant="outline" className="ml-1 text-[9px] py-0 px-1">{p.watching_kelas}</Badge></> : "Belum memilih paket"}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -129,18 +165,19 @@ function UsersTab() {
                 </SelectContent>
               </Select>
             </div>
-            {form.role === "siswa" && (<div><Label>Kelas</Label><Input value={form.kelas} onChange={(e) => setForm({...form, kelas: e.target.value})} placeholder="6A" /></div>)}
+            {form.role === "siswa" && (<div><Label>Kelas</Label><Input value={form.kelas} onChange={(e) => setForm({...form, kelas: e.target.value})} placeholder="7A" /></div>)}
             <Button type="submit" className="w-full" data-testid="btn-create-user"><Plus className="w-4 h-4 mr-1" /> Tambah</Button>
           </form>
           <div className="mt-6 pt-4 border-t border-slate-200 space-y-2">
-            <Label className="text-xs uppercase tracking-wide text-slate-500">Import Excel</Label>
-            <div className="flex gap-2">
-              <a href={`${API}/admin/users/template`} className="flex-1"><Button variant="outline" className="w-full" data-testid="btn-download-template"><Download className="w-4 h-4 mr-1" /> Template</Button></a>
-              <label className="flex-1 cursor-pointer">
-                <input type="file" accept=".xlsx" className="hidden" onChange={importXlsx} data-testid="input-import-users" />
-                <div className="flex items-center justify-center h-9 rounded-md bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 px-4"><Upload className="w-4 h-4 mr-1" /> Upload</div>
-              </label>
+            <Label className="text-xs uppercase tracking-wide text-slate-500">Import & Ekspor Excel</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <a href={`${API}/admin/users/template`}><Button variant="outline" className="w-full" data-testid="btn-download-template"><Download className="w-4 h-4 mr-1" /> Template</Button></a>
+              <a href={`${API}/admin/users/export`}><Button variant="outline" className="w-full" data-testid="btn-export-users" style={{ borderColor: "#0A2540", color: "#0A2540" }}><FileSpreadsheet className="w-4 h-4 mr-1" /> Unduh Pengguna</Button></a>
             </div>
+            <label className="cursor-pointer block">
+              <input type="file" accept=".xlsx" className="hidden" onChange={importXlsx} data-testid="input-import-users" />
+              <div className="flex items-center justify-center h-9 rounded-md bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 px-4"><Upload className="w-4 h-4 mr-1" /> Upload Excel</div>
+            </label>
           </div>
         </CardContent>
       </Card>
@@ -253,6 +290,8 @@ function SettingsTab() {
             <div><Label>Kota</Label><Input value={f.school_city || ""} onChange={(e) => setF({...f, school_city: e.target.value})} /></div>
             <div><Label>Nama Kepala Sekolah</Label><Input data-testid="input-principal" value={f.principal_name || ""} onChange={(e) => setF({...f, principal_name: e.target.value})} /></div>
             <div><Label>NIP Kepala Sekolah</Label><Input value={f.principal_nip || ""} onChange={(e) => setF({...f, principal_nip: e.target.value})} /></div>
+            <div><Label className="flex items-center gap-1"><Mail className="w-3 h-3" /> Email Sekolah (untuk KOP)</Label><Input data-testid="input-email" type="email" value={f.email || ""} onChange={(e) => setF({...f, email: e.target.value})} placeholder="info@sekolah.sch.id" /></div>
+            <div><Label className="flex items-center gap-1"><Globe className="w-3 h-3" /> Website Sekolah (untuk KOP)</Label><Input data-testid="input-website" value={f.website || ""} onChange={(e) => setF({...f, website: e.target.value})} placeholder="www.sekolah.sch.id" /></div>
           </div>
         </div>
 
