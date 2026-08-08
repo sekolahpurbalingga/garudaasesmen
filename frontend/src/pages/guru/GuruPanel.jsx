@@ -12,7 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3 } from "lucide-react";
+import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3, ImagePlus } from "lucide-react";
+import ImageUpload from "@/components/ImageUpload";
 
 export default function GuruPanel() {
   return (
@@ -138,7 +139,7 @@ function QuestionsTab({ pkg }) {
   const [qs, setQs] = useState([]);
   const [editing, setEditing] = useState(null);
   const [openForm, setOpenForm] = useState(false);
-  const emptyQ = { kelompok: "Literasi", bentuk: "pg", nomor: 1, teks: "", pilihan_a: "", pilihan_b: "", pilihan_c: "", pilihan_d: "", kunci: "", score: 1 };
+  const emptyQ = { kelompok: "Literasi", bentuk: "pg", nomor: 1, teks: "", image_url: "", pilihan_a: "", pilihan_b: "", pilihan_c: "", pilihan_d: "", pilihan_a_image: "", pilihan_b_image: "", pilihan_c_image: "", pilihan_d_image: "", kunci: "", score: 1 };
   const [form, setForm] = useState(emptyQ);
 
   const load = async () => setQs((await api.get(`/packages/${pkg.id}/questions`)).data);
@@ -248,12 +249,22 @@ function QuestionsTab({ pkg }) {
                 </div>
               </div>
               <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={3} required /></div>
+              <div>
+                <Label className="flex items-center gap-1 text-xs"><ImagePlus className="w-3.5 h-3.5" /> Gambar Soal (opsional)</Label>
+                <ImageUpload value={form.image_url || ""} onChange={(v) => setForm({...form, image_url: v})} testid="upload-soal-img" previewHeight="h-32" compact />
+              </div>
               {form.bentuk === "pg" && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Input placeholder="Pilihan A" value={form.pilihan_a} onChange={(e)=>setForm({...form, pilihan_a: e.target.value})} />
-                  <Input placeholder="Pilihan B" value={form.pilihan_b} onChange={(e)=>setForm({...form, pilihan_b: e.target.value})} />
-                  <Input placeholder="Pilihan C" value={form.pilihan_c} onChange={(e)=>setForm({...form, pilihan_c: e.target.value})} />
-                  <Input placeholder="Pilihan D" value={form.pilihan_d} onChange={(e)=>setForm({...form, pilihan_d: e.target.value})} />
+                <div className="space-y-2">
+                  <Label className="text-xs uppercase tracking-wide text-slate-500">Pilihan Jawaban</Label>
+                  {["a", "b", "c", "d"].map((L) => (
+                    <div key={L} className="p-2 rounded border border-slate-200 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs bg-slate-100">{L.toUpperCase()}</span>
+                        <Input placeholder={`Teks pilihan ${L.toUpperCase()}`} value={form[`pilihan_${L}`]} onChange={(e)=>setForm({...form, [`pilihan_${L}`]: e.target.value})} className="flex-1" />
+                      </div>
+                      <ImageUpload value={form[`pilihan_${L}_image`] || ""} onChange={(v) => setForm({...form, [`pilihan_${L}_image`]: v})} testid={`upload-pil-${L}`} previewHeight="h-16" compact />
+                    </div>
+                  ))}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">

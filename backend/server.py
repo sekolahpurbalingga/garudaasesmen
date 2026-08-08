@@ -783,14 +783,18 @@ def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
     logo_url = settings.get("logo_url")
     if logo_url:
         try:
-            import urllib.request, ssl
             from reportlab.lib.utils import ImageReader
-            ctx = ssl.create_default_context()
-            req = urllib.request.Request(logo_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=6, context=ctx) as resp:
-                img_data = io.BytesIO(resp.read())
+            if logo_url.startswith("data:"):
+                import base64 as _b64
+                _, encoded = logo_url.split(",", 1)
+                img_data = io.BytesIO(_b64.b64decode(encoded))
+            else:
+                import urllib.request, ssl
+                ctx = ssl.create_default_context()
+                req = urllib.request.Request(logo_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=6, context=ctx) as resp:
+                    img_data = io.BytesIO(resp.read())
             img = ImageReader(img_data)
-            # Vertically align logo with KOP text (top of KOP ~ y_start+5, bottom ~ y_start-52)
             c.drawImage(img, 2*cm, y_start - 52, width=2*cm, height=2.1*cm,
                         preserveAspectRatio=True, mask="auto")
         except Exception as _e:
@@ -956,18 +960,20 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     tw, th = t.wrap(width - 4*cm, y)
     t.drawOn(c, 2*cm, y - th)
     y = y - th - 24
+    # Signature block: right-column, centered, close to table
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"
+    right_cx = width * 0.75 - 0.5*cm
+    sig_y = y - 4
     c.setFont("Helvetica", 10)
-    c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
-    c.setFont("Helvetica", 10)
-    c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
-    c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
+    c.drawCentredString(right_cx, sig_y, f"{kota}, {tanggal}")
+    c.drawCentredString(right_cx, sig_y - 14, "Kepala Sekolah")
+    # space for handwritten signature (~1.8 cm)
     c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(width - 2*cm, 1.8*cm, settings.get("principal_name") or "(______________)")
+    c.drawCentredString(right_cx, sig_y - 14 - 1.8*cm, settings.get("principal_name") or "(______________)")
     if settings.get("principal_nip"):
         c.setFont("Helvetica", 9)
-        c.drawRightString(width - 2*cm, 1.4*cm, f"NIP. {settings['principal_nip']}")
+        c.drawCentredString(right_cx, sig_y - 14 - 1.8*cm - 12, f"NIP. {settings['principal_nip']}")
     c.setFont("Helvetica", 6); c.setFillColor(colors.HexColor("#8B1538"))
     c.drawCentredString(width/2, 0.8*cm, "Tim Kurikulum (App by: eka sbn Artmedia)")
     c.save(); buf.seek(0)
@@ -992,7 +998,6 @@ async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
     c.setFont("Helvetica", 10)
     c.drawString(2*cm, y, f"Nama Siswa : {user['name']}"); y -= 14
     c.drawString(2*cm, y, f"Kelas      : {user.get('kelas','-')}"); y -= 20
-    # Build table
     header = ["No", "Mata Pelajaran", "Nilai Literasi", "Nilai Numerasi", "Nilai Akhir"]
     rows = [header]
     total_akhir = 0.0
@@ -1024,18 +1029,19 @@ async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
     tw, th = t.wrap(width - 4*cm, y - 5*cm)
     t.drawOn(c, 2*cm, y - th)
     y = y - th - 24
+    # Signature block: right column, centered, close to table
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
     kota = settings.get("school_city") or "Purbalingga"
+    right_cx = width * 0.75 - 0.5*cm
+    sig_y = y - 4
     c.setFont("Helvetica", 10)
-    c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
-    c.setFont("Helvetica", 10)
-    c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
-    c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
+    c.drawCentredString(right_cx, sig_y, f"{kota}, {tanggal}")
+    c.drawCentredString(right_cx, sig_y - 14, "Kepala Sekolah")
     c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(width - 2*cm, 1.8*cm, settings.get("principal_name") or "(______________)")
+    c.drawCentredString(right_cx, sig_y - 14 - 1.8*cm, settings.get("principal_name") or "(______________)")
     if settings.get("principal_nip"):
         c.setFont("Helvetica", 9)
-        c.drawRightString(width - 2*cm, 1.4*cm, f"NIP. {settings['principal_nip']}")
+        c.drawCentredString(right_cx, sig_y - 14 - 1.8*cm - 12, f"NIP. {settings['principal_nip']}")
     c.setFont("Helvetica", 6); c.setFillColor(colors.HexColor("#8B1538"))
     c.drawCentredString(width/2, 0.8*cm, "Tim Kurikulum (App by: eka sbn Artmedia)")
     c.save(); buf.seek(0)

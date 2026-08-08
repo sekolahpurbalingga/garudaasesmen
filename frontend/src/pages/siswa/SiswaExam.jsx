@@ -182,20 +182,25 @@ export default function SiswaExam() {
                 <Badge variant="secondary">{cur.bentuk === "pg" ? "Pilihan Ganda" : cur.bentuk === "isian" ? "Isian Singkat" : "Uraian"}</Badge>
                 {answers[cur.id]?.ragu && <Badge className="bg-amber-500">Ragu-ragu</Badge>}
               </div>
-              <div className="prose max-w-none mb-6 text-slate-800 whitespace-pre-wrap">{cur.teks}</div>
+              <div className="prose max-w-none mb-4 text-slate-800 whitespace-pre-wrap">{cur.teks}</div>
+              {cur.image_url && <img src={cur.image_url} alt="soal" className="max-h-72 rounded-md border border-slate-200 mb-4 bg-slate-50" />}
 
               {cur.bentuk === "pg" && (
                 <div className="space-y-2">
                   {["A", "B", "C", "D"].map((letter) => {
                     const text = cur[`pilihan_${letter.toLowerCase()}`];
-                    if (!text) return null;
+                    const img = cur[`pilihan_${letter.toLowerCase()}_image`];
+                    if (!text && !img) return null;
                     const selected = answers[cur.id]?.jawaban === letter;
                     return (
                       <button key={letter} onClick={() => setAns(cur.id, letter)} data-testid={`opt-${letter}`}
-                        className={`w-full text-left p-3 rounded-md border-2 transition-colors ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
-                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full border-2 mr-3 font-bold text-sm"
+                        className={`w-full text-left p-3 rounded-md border-2 transition-colors flex items-start gap-3 ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
+                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full border-2 font-bold text-sm shrink-0"
                               style={{ borderColor: selected ? "#0A2540" : "#cbd5e1", background: selected ? "#0A2540" : "white", color: selected ? "white" : "#334155" }}>{letter}</span>
-                        {text}
+                        <div className="flex-1 space-y-2">
+                          {text && <div>{text}</div>}
+                          {img && <img src={img} alt={`pilihan-${letter}`} className="max-h-40 rounded border border-slate-200 bg-white" />}
+                        </div>
                       </button>
                     );
                   })}

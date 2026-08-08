@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useSettings } from "@/context/SettingsContext";
 import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon, FileSpreadsheet, Mail, Globe } from "lucide-react";
+import ImageUpload from "@/components/ImageUpload";
 
 export default function AdminPanel() {
   return (
@@ -269,16 +270,16 @@ function SettingsTab() {
           <Label className="text-xs uppercase tracking-wide text-slate-500 flex items-center gap-2"><ImageIcon className="w-3.5 h-3.5" /> Tampilan Halaman Login</Label>
           <div className="grid md:grid-cols-2 gap-4 mt-2">
             <div className="md:col-span-2">
-              <Label>URL Gambar Hero (halaman login)</Label>
-              <Input data-testid="input-hero-image" value={f.hero_image_url || ""} onChange={(e) => setF({...f, hero_image_url: e.target.value})} placeholder="https://images.unsplash.com/... atau URL logo/gambar sekolah" />
-              {f.hero_image_url && <img src={f.hero_image_url} alt="preview" className="mt-2 h-32 rounded-md border border-slate-200 object-cover" />}
+              <Label>Logo Sekolah / Icon (upload PNG/JPG, tampil di header & KOP PDF)</Label>
+              <ImageUpload value={f.logo_url || ""} onChange={(v) => setF({...f, logo_url: v})} testid="upload-logo" previewHeight="h-20" />
+            </div>
+            <div className="md:col-span-2">
+              <Label>Gambar Sekolah / Hero (tampil di halaman login)</Label>
+              <ImageUpload value={f.hero_image_url || ""} onChange={(v) => setF({...f, hero_image_url: v})} testid="upload-hero" previewHeight="h-32" />
             </div>
             <div><Label>Tagline (chip kecil di atas judul)</Label><Input value={f.hero_tagline || ""} onChange={(e) => setF({...f, hero_tagline: e.target.value})} placeholder="Sistem Asesmen Terintegrasi" /></div>
             <div><Label>Headline (judul besar)</Label><Input value={f.hero_headline || ""} onChange={(e) => setF({...f, hero_headline: e.target.value})} placeholder="Ujian sekolah yang rapi, aman, terpercaya." /></div>
             <div className="md:col-span-2"><Label>Sub-headline (deskripsi)</Label><Input value={f.hero_subheadline || ""} onChange={(e) => setF({...f, hero_subheadline: e.target.value})} placeholder="Kelola paket soal, pantau ujian secara realtime..." /></div>
-            <div className="md:col-span-2"><Label>URL Logo Sekolah (header semua halaman)</Label><Input value={f.logo_url || ""} onChange={(e) => setF({...f, logo_url: e.target.value})} placeholder="https://..." />
-              {f.logo_url && <img src={f.logo_url} alt="preview" className="mt-2 h-12 rounded border border-slate-200 object-contain" />}
-            </div>
           </div>
         </div>
 
