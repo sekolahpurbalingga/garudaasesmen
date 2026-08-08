@@ -107,7 +107,7 @@ function PackagesTabView() {
       </Card>
       <div>
         {!selected ? (
-          <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di kiri untuk mengelola soal & laporan</CardContent></Card>
+          <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di kiri untuk mengelola soal</CardContent></Card>
         ) : (
           <PackageDetail pkg={selected} onDelete={() => delPkg(selected.id)} onStatus={(s)=>setStatus(selected.id, s)} onDuplicate={()=>duplicate(selected.id)} />
         )}
@@ -118,7 +118,7 @@ function PackagesTabView() {
 
 function PackageDetail({ pkg, onDelete, onStatus, onDuplicate }) {
   return (
-    <Tabs defaultValue="questions">
+    <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
           <h2 className="font-display text-xl font-bold">{pkg.name}</h2>
@@ -131,36 +131,37 @@ function PackageDetail({ pkg, onDelete, onStatus, onDuplicate }) {
           <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 className="w-4 h-4" /></Button>
         </div>
       </div>
-      <TabsList>
-        <TabsTrigger value="questions" data-testid="tab-questions">Kelola Soal</TabsTrigger>
-        <TabsTrigger value="reports" data-testid="tab-reports">Laporan PDF</TabsTrigger>
-      </TabsList>
-      <TabsContent value="questions"><QuestionsTab pkg={pkg} /></TabsContent>
-      <TabsContent value="reports"><ReportsTab pkg={pkg} /></TabsContent>
-    </Tabs>
+      <QuestionsTab pkg={pkg} />
+    </div>
   );
 }
 
 function QuestionsTab({ pkg }) {
   const [qs, setQs] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [openForm, setOpenForm] = useState(false);
   const emptyQ = { kelompok: "Literasi", bentuk: "pg", nomor: 1, teks: "", pilihan_a: "", pilihan_b: "", pilihan_c: "", pilihan_d: "", kunci: "", score: 1 };
   const [form, setForm] = useState(emptyQ);
 
   const load = async () => setQs((await api.get(`/packages/${pkg.id}/questions`)).data);
   useEffect(() => { load(); }, [pkg.id]);
 
+  const openAdd = () => {
+    setEditing(null);
+    setForm({...emptyQ, nomor: (qs[qs.length-1]?.nomor || 0) + 1});
+    setOpenForm(true);
+  };
+  const openEdit = (q) => { setEditing(q.id); setForm(q); setOpenForm(true); };
+
   const save = async (e) => {
     e.preventDefault();
     try {
       if (editing) { await api.put(`/questions/${editing}`, form); toast.success("Diperbarui"); }
       else { await api.post(`/packages/${pkg.id}/questions`, form); toast.success("Soal ditambahkan"); }
-      setForm({...emptyQ, nomor: (qs[qs.length-1]?.nomor || 0) + 1});
-      setEditing(null); load();
+      setOpenForm(false); setEditing(null); load();
     } catch { toast.error("Gagal"); }
   };
   const del = async (id) => { if (!window.confirm("Hapus soal?")) return; await api.delete(`/questions/${id}`); load(); };
-  const edit = (q) => { setEditing(q.id); setForm(q); };
   const importXlsx = async (e) => {
     const f = e.target.files?.[0]; if (!f) return;
     const fd = new FormData(); fd.append("file", f);
@@ -169,19 +170,24 @@ function QuestionsTab({ pkg }) {
   };
 
   return (
-    <div className="grid lg:grid-cols-[1fr_400px] gap-4 mt-4">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Bank Soal ({qs.length})</CardTitle>
-          <div className="flex gap-2">
-            <a href={`${API}/packages/questions/template`}><Button size="sm" variant="outline"><Download className="w-4 h-4 mr-1" /> Template</Button></a>
-            <label className="cursor-pointer">
-              <input type="file" accept=".xlsx" className="hidden" onChange={importXlsx} data-testid="input-import-questions" />
-              <div className="flex items-center px-3 h-8 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"><Upload className="w-3.5 h-3.5 mr-1" /> Import Excel</div>
-            </label>
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between flex-wrap gap-2">
+        <CardTitle className="text-base">Bank Soal ({qs.length})</CardTitle>
+        <div className="flex gap-2 flex-wrap">
+          <a href={`${API}/packages/questions/template`}><Button size="sm" variant="outline"><Download className="w-4 h-4 mr-1" /> Template</Button></a>
+          <label className="cursor-pointer">
+            <input type="file" accept=".xlsx" className="hidden" onChange={importXlsx} data-testid="input-import-questions" />
+            <div className="flex items-center px-3 h-9 rounded-md bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200"><Upload className="w-3.5 h-3.5 mr-1" /> Import Excel</div>
+          </label>
+          <Button size="sm" onClick={openAdd} data-testid="btn-open-add-question"><Plus className="w-4 h-4 mr-1" /> Tambah Soal</Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {qs.length === 0 ? (
+          <div className="text-center py-10 text-slate-500 text-sm">
+            Belum ada soal. Klik <span className="font-semibold">"Tambah Soal"</span> atau <span className="font-semibold">"Import Excel"</span> di atas.
           </div>
-        </CardHeader>
-        <CardContent>
+        ) : (
           <Table>
             <TableHeader><TableRow><TableHead>No</TableHead><TableHead>Kelompok</TableHead><TableHead>Bentuk</TableHead><TableHead>Soal</TableHead><TableHead>Kunci</TableHead><TableHead>Skor</TableHead><TableHead></TableHead></TableRow></TableHeader>
             <TableBody>
@@ -190,84 +196,60 @@ function QuestionsTab({ pkg }) {
                   <TableCell>{q.nomor}</TableCell>
                   <TableCell><Badge variant="outline" className="text-[10px]">{q.kelompok}</Badge></TableCell>
                   <TableCell><Badge variant="secondary" className="text-[10px]">{q.bentuk}</Badge></TableCell>
-                  <TableCell className="max-w-[300px] truncate text-sm">{q.teks}</TableCell>
+                  <TableCell className="max-w-[380px] truncate text-sm">{q.teks}</TableCell>
                   <TableCell className="font-mono text-xs">{q.kunci}</TableCell>
                   <TableCell>{q.score}</TableCell>
                   <TableCell className="text-right space-x-1">
-                    <Button size="sm" variant="ghost" onClick={() => edit(q)} data-testid={`btn-edit-q-${q.nomor}`}><Edit className="w-3.5 h-3.5" /></Button>
+                    <Button size="sm" variant="ghost" onClick={() => openEdit(q)} data-testid={`btn-edit-q-${q.nomor}`}><Edit className="w-3.5 h-3.5" /></Button>
                     <Button size="sm" variant="ghost" onClick={() => del(q.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle className="text-base">{editing ? "Edit Soal" : "Tambah Soal"}</CardTitle></CardHeader>
-        <CardContent>
-          <form onSubmit={save} className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
-              <div><Label>Nomor</Label><Input type="number" value={form.nomor} onChange={(e)=>setForm({...form, nomor: parseInt(e.target.value)||1})} /></div>
-              <div><Label>Kelompok</Label>
-                <Select value={form.kelompok} onValueChange={(v)=>setForm({...form, kelompok: v})}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="Literasi">Literasi</SelectItem><SelectItem value="Numerasi">Numerasi</SelectItem></SelectContent>
-                </Select>
-              </div>
-              <div><Label>Bentuk</Label>
-                <Select value={form.bentuk} onValueChange={(v)=>setForm({...form, bentuk: v})}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="pg">Pilihan Ganda</SelectItem><SelectItem value="isian">Isian Singkat</SelectItem><SelectItem value="uraian">Uraian</SelectItem></SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={3} required /></div>
-            {form.bentuk === "pg" && (
-              <div className="grid grid-cols-2 gap-2">
-                <Input placeholder="Pilihan A" value={form.pilihan_a} onChange={(e)=>setForm({...form, pilihan_a: e.target.value})} />
-                <Input placeholder="Pilihan B" value={form.pilihan_b} onChange={(e)=>setForm({...form, pilihan_b: e.target.value})} />
-                <Input placeholder="Pilihan C" value={form.pilihan_c} onChange={(e)=>setForm({...form, pilihan_c: e.target.value})} />
-                <Input placeholder="Pilihan D" value={form.pilihan_d} onChange={(e)=>setForm({...form, pilihan_d: e.target.value})} />
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <div><Label>Kunci Jawaban</Label><Input value={form.kunci} onChange={(e)=>setForm({...form, kunci: e.target.value})} placeholder={form.bentuk==="pg"?"A/B/C/D":"jawaban"} /></div>
-              <div><Label>Skor</Label><Input type="number" step="0.5" value={form.score} onChange={(e)=>setForm({...form, score: parseFloat(e.target.value)||1})} /></div>
-            </div>
-            <div className="flex gap-2">
-              <Button type="submit" className="flex-1" data-testid="btn-save-question">{editing ? "Perbarui" : "Tambah"}</Button>
-              {editing && <Button type="button" variant="outline" onClick={()=>{setEditing(null); setForm(emptyQ);}}>Batal</Button>}
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
+        )}
 
-function ReportsTab({ pkg }) {
-  return (
-    <div className="mt-4 grid md:grid-cols-2 gap-4">
-      <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> Laporan Nilai</CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-sm text-slate-500 mb-3">PDF laporan nilai lengkap KOP, tertinggi, terendah, rata-rata, tanda tangan.</p>
-          <a href={`${API}/reports/nilai/${pkg.id}`} target="_blank" rel="noreferrer">
-            <Button className="w-full" data-testid="btn-download-nilai"><Download className="w-4 h-4 mr-1" /> Unduh PDF Nilai</Button>
-          </a>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><ClipboardList className="w-4 h-4" /> Rekap Jawaban</CardTitle></CardHeader>
-        <CardContent>
-          <p className="text-sm text-slate-500 mb-3">PDF rekap jawaban seluruh siswa dengan KOP dan pengesahan.</p>
-          <a href={`${API}/reports/answers/${pkg.id}`} target="_blank" rel="noreferrer">
-            <Button className="w-full" variant="outline" data-testid="btn-download-answers"><Download className="w-4 h-4 mr-1" /> Unduh PDF Jawaban</Button>
-          </a>
-        </CardContent>
-      </Card>
-    </div>
+        <Dialog open={openForm} onOpenChange={setOpenForm}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader><DialogTitle>{editing ? "Edit Soal" : "Tambah Soal Baru"}</DialogTitle></DialogHeader>
+            <form onSubmit={save} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label>Nomor</Label><Input type="number" value={form.nomor} onChange={(e)=>setForm({...form, nomor: parseInt(e.target.value)||1})} /></div>
+                <div><Label>Kelompok</Label>
+                  <Select value={form.kelompok} onValueChange={(v)=>setForm({...form, kelompok: v})}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="Literasi">Literasi</SelectItem><SelectItem value="Numerasi">Numerasi</SelectItem></SelectContent>
+                  </Select>
+                </div>
+                <div><Label>Bentuk</Label>
+                  <Select value={form.bentuk} onValueChange={(v)=>setForm({...form, bentuk: v})}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="pg">Pilihan Ganda</SelectItem><SelectItem value="isian">Isian Singkat</SelectItem><SelectItem value="uraian">Uraian</SelectItem></SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={3} required /></div>
+              {form.bentuk === "pg" && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Input placeholder="Pilihan A" value={form.pilihan_a} onChange={(e)=>setForm({...form, pilihan_a: e.target.value})} />
+                  <Input placeholder="Pilihan B" value={form.pilihan_b} onChange={(e)=>setForm({...form, pilihan_b: e.target.value})} />
+                  <Input placeholder="Pilihan C" value={form.pilihan_c} onChange={(e)=>setForm({...form, pilihan_c: e.target.value})} />
+                  <Input placeholder="Pilihan D" value={form.pilihan_d} onChange={(e)=>setForm({...form, pilihan_d: e.target.value})} />
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Kunci Jawaban</Label><Input value={form.kunci} onChange={(e)=>setForm({...form, kunci: e.target.value})} placeholder={form.bentuk==="pg"?"A/B/C/D":"jawaban"} /></div>
+                <div><Label>Skor</Label><Input type="number" step="0.5" value={form.score} onChange={(e)=>setForm({...form, score: parseFloat(e.target.value)||1})} /></div>
+              </div>
+              <div className="flex gap-2">
+                <Button type="submit" className="flex-1" data-testid="btn-save-question">{editing ? "Perbarui" : "Tambah"}</Button>
+                <Button type="button" variant="outline" onClick={() => setOpenForm(false)}>Batal</Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -303,6 +285,7 @@ function AnswersTabView() {
           <SelectContent>{pkgs.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} — {p.kelas}</SelectItem>)}</SelectContent>
         </Select>
         {pid && <a href={`${API}/guru/answers-excel?package_id=${pid}`}><Button size="sm" variant="outline"><FileSpreadsheet className="w-4 h-4 mr-1" /> Excel Jawaban</Button></a>}
+        {pid && <a href={`${API}/reports/nilai/${pid}`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><Download className="w-4 h-4 mr-1" /> PDF Nilai</Button></a>}
         {pid && <a href={`${API}/reports/answers/${pid}`} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><Download className="w-4 h-4 mr-1" /> PDF Jawaban</Button></a>}
       </div>
       {!pid ? <Card><CardContent className="py-12 text-center text-slate-500">Pilih paket untuk melihat nilai & jawaban</CardContent></Card> : (
@@ -367,70 +350,124 @@ function AnalyticsTabView() {
   const [pkgs, setPkgs] = useState([]);
   const [pid, setPid] = useState("");
   const [items, setItems] = useState([]);
-  useEffect(() => { (async () => setPkgs((await api.get("/packages")).data))(); }, []);
+  const [classes, setClasses] = useState([]);
+  useEffect(() => { (async () => {
+    setPkgs((await api.get("/packages")).data);
+    setClasses((await api.get("/guru/class-analytics")).data);
+  })(); }, []);
   useEffect(() => { if (!pid) return; (async () => setItems((await api.get(`/guru/analytics?package_id=${pid}`)).data))(); }, [pid]);
 
   const badgeColor = (level) => level === "Mudah" ? "bg-emerald-600" : level === "Sedang" ? "bg-amber-500" : "bg-red-600";
+  const maxAvg = Math.max(1, ...classes.flatMap((c) => [c.avg_literasi, c.avg_numerasi]), 100);
 
   return (
-    <div className="space-y-4">
-      <Select value={pid} onValueChange={setPid}>
-        <SelectTrigger className="w-[400px]" data-testid="select-pkg-analytics"><SelectValue placeholder="Pilih paket soal" /></SelectTrigger>
-        <SelectContent>{pkgs.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} — {p.kelas}</SelectItem>)}</SelectContent>
-      </Select>
-      {!pid ? <Card><CardContent className="py-12 text-center text-slate-500">Pilih paket untuk melihat analisis butir soal</CardContent></Card> : (
-        <div className="space-y-3">
-          {items.length === 0 && <Card><CardContent className="py-8 text-center text-slate-500">Belum ada siswa yang menyelesaikan</CardContent></Card>}
-          {items.map((it) => {
-            const dist = it.distribusi || {};
-            const maxCount = Math.max(1, ...Object.values(dist));
-            return (
-              <Card key={it.id}>
-                <CardContent className="p-4">
-                  <div className="grid md:grid-cols-[1fr_320px] gap-4">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <Badge variant="outline">No {it.nomor}</Badge>
-                        <Badge variant="secondary">{it.kelompok}</Badge>
-                        <Badge variant="secondary">{it.bentuk}</Badge>
-                        <Badge className={`${badgeColor(it.level)} text-white`}>{it.level}</Badge>
-                        {it.kunci && <span className="text-xs text-slate-500">Kunci: <span className="font-mono font-bold">{it.kunci}</span></span>}
-                      </div>
-                      <div className="text-sm text-slate-800">{it.teks}</div>
-                      <div className="mt-3 grid grid-cols-3 gap-3 text-xs">
-                        <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Peserta</div><div className="text-lg font-bold">{it.total_peserta}</div></div>
-                        <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Menjawab</div><div className="text-lg font-bold">{it.answered}</div></div>
-                        <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Benar</div><div className="text-lg font-bold text-emerald-700">{it.correct} <span className="text-xs">({it.pct_correct.toFixed(0)}%)</span></div></div>
-                      </div>
+    <div className="space-y-6">
+      {/* Bar chart Lit vs Num per kelas */}
+      <Card>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><BarChart3 className="w-4 h-4" /> Perbandingan Literasi vs Numerasi Per Kelas</CardTitle></CardHeader>
+        <CardContent>
+          {classes.length === 0 ? (
+            <div className="text-center py-10 text-slate-500 text-sm">Belum ada data nilai. Selesaikan asesmen dulu untuk melihat perbandingan.</div>
+          ) : (
+            <>
+              <div className="flex items-center gap-6 mb-4 text-xs">
+                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-sm" style={{ background: "#0A2540" }} /> Rata-rata Literasi</div>
+                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-sm" style={{ background: "#8B1538" }} /> Rata-rata Numerasi</div>
+                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-sm" style={{ background: "#F59E0B" }} /> Rata-rata Akhir</div>
+              </div>
+              <div className="space-y-4">
+                {classes.map((c) => (
+                  <div key={c.kelas}>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="text-sm font-semibold text-slate-800">Kelas {c.kelas}</div>
+                      <div className="text-xs text-slate-500">{c.count} peserta</div>
                     </div>
-                    {it.bentuk === "pg" && (
+                    <div className="grid grid-cols-3 gap-2">
+                      <BarRow value={c.avg_literasi} max={100} color="#0A2540" label="Lit" />
+                      <BarRow value={c.avg_numerasi} max={100} color="#8B1538" label="Num" />
+                      <BarRow value={c.avg_akhir} max={100} color="#F59E0B" label="Akhir" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Butir soal detail */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">Analisis Per Butir Soal</CardTitle></CardHeader>
+        <CardContent>
+          <Select value={pid} onValueChange={setPid}>
+            <SelectTrigger className="w-full max-w-md" data-testid="select-pkg-analytics"><SelectValue placeholder="Pilih paket soal untuk analisis butir" /></SelectTrigger>
+            <SelectContent>{pkgs.map((p) => <SelectItem key={p.id} value={p.id}>{p.name} — {p.kelas}</SelectItem>)}</SelectContent>
+          </Select>
+          {!pid ? <div className="py-8 text-center text-slate-500 text-sm">Pilih paket untuk melihat analisis butir</div> : (
+            <div className="space-y-3 mt-4">
+              {items.length === 0 && <div className="py-6 text-center text-slate-500 text-sm">Belum ada siswa yang menyelesaikan</div>}
+              {items.map((it) => {
+                const dist = it.distribusi || {};
+                const maxCount = Math.max(1, ...Object.values(dist));
+                return (
+                  <div key={it.id} className="border border-slate-200 rounded-md p-4">
+                    <div className="grid md:grid-cols-[1fr_320px] gap-4">
                       <div>
-                        <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">Distribusi Jawaban</div>
-                        <div className="space-y-1.5">
-                          {["A", "B", "C", "D", "kosong"].map((k) => {
-                            const c = dist[k] || 0;
-                            const w = (c / maxCount) * 100;
-                            const isKey = String(it.kunci).toUpperCase() === k;
-                            return (
-                              <div key={k} className="flex items-center gap-2">
-                                <div className="w-6 text-xs font-mono font-bold">{k}</div>
-                                <div className="flex-1 h-5 bg-slate-100 rounded overflow-hidden">
-                                  <div className={`h-full ${isKey ? "bg-emerald-600" : "bg-slate-400"}`} style={{ width: `${w}%` }} />
-                                </div>
-                                <div className="w-8 text-xs text-right font-medium">{c}</div>
-                              </div>
-                            );
-                          })}
+                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                          <Badge variant="outline">No {it.nomor}</Badge>
+                          <Badge variant="secondary">{it.kelompok}</Badge>
+                          <Badge variant="secondary">{it.bentuk}</Badge>
+                          <Badge className={`${badgeColor(it.level)} text-white`}>{it.level}</Badge>
+                          {it.kunci && <span className="text-xs text-slate-500">Kunci: <span className="font-mono font-bold">{it.kunci}</span></span>}
+                        </div>
+                        <div className="text-sm text-slate-800">{it.teks}</div>
+                        <div className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                          <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Peserta</div><div className="text-lg font-bold">{it.total_peserta}</div></div>
+                          <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Menjawab</div><div className="text-lg font-bold">{it.answered}</div></div>
+                          <div className="p-2 rounded bg-slate-50"><div className="text-slate-500">Benar</div><div className="text-lg font-bold text-emerald-700">{it.correct} <span className="text-xs">({it.pct_correct.toFixed(0)}%)</span></div></div>
                         </div>
                       </div>
-                    )}
+                      {it.bentuk === "pg" && (
+                        <div>
+                          <div className="text-xs uppercase tracking-wide text-slate-500 mb-2">Distribusi Jawaban</div>
+                          <div className="space-y-1.5">
+                            {["A", "B", "C", "D", "kosong"].map((k) => {
+                              const c = dist[k] || 0;
+                              const w = (c / maxCount) * 100;
+                              const isKey = String(it.kunci).toUpperCase() === k;
+                              return (
+                                <div key={k} className="flex items-center gap-2">
+                                  <div className="w-6 text-xs font-mono font-bold">{k}</div>
+                                  <div className="flex-1 h-5 bg-slate-100 rounded overflow-hidden">
+                                    <div className={`h-full ${isKey ? "bg-emerald-600" : "bg-slate-400"}`} style={{ width: `${w}%` }} />
+                                  </div>
+                                  <div className="w-8 text-xs text-right font-medium">{c}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function BarRow({ value, max, color, label }) {
+  const w = Math.min(100, (value / max) * 100);
+  return (
+    <div>
+      <div className="flex items-center justify-between text-[10px] mb-1"><span className="text-slate-500 uppercase font-semibold">{label}</span><span className="font-bold text-slate-800">{value.toFixed(1)}</span></div>
+      <div className="h-6 bg-slate-100 rounded overflow-hidden">
+        <div className="h-full transition-all" style={{ width: `${w}%`, background: color }} />
+      </div>
     </div>
   );
 }
@@ -467,7 +504,7 @@ function CheatingTabView() {
       <Card>
         <CardHeader><CardTitle className="text-base">Rekap Kecurangan Per Siswa</CardTitle></CardHeader>
         <CardContent>
-          {summary.length === 0 ? <div className="text-center py-8 text-slate-500 text-sm">Belum ada kecurangan terdeteksi. 🎉</div> : (
+          {summary.length === 0 ? <div className="text-center py-8 text-slate-500 text-sm">Belum ada kecurangan terdeteksi.</div> : (
             <Table>
               <TableHeader><TableRow><TableHead>Siswa</TableHead><TableHead>Kelas</TableHead><TableHead>Paket</TableHead><TableHead>Total</TableHead><TableHead>Jenis Pelanggaran</TableHead></TableRow></TableHeader>
               <TableBody>

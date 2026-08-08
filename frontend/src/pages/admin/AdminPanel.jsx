@@ -11,22 +11,79 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useSettings } from "@/context/SettingsContext";
-import { Users, Settings, FileSpreadsheet, Upload, Trash2, Plus, Download, Palette, Package } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon } from "lucide-react";
 
 export default function AdminPanel() {
   return (
     <Layout title="Panel Administrator">
-      <Tabs defaultValue="settings" className="w-full">
+      <Tabs defaultValue="dashboard" className="w-full">
         <TabsList className="mb-6">
+          <TabsTrigger value="dashboard" data-testid="tab-admin-dashboard"><LayoutDashboard className="w-4 h-4 mr-2" /> Dashboard</TabsTrigger>
           <TabsTrigger value="settings" data-testid="tab-admin-settings"><Settings className="w-4 h-4 mr-2" /> Pengaturan</TabsTrigger>
           <TabsTrigger value="users" data-testid="tab-admin-users"><Users className="w-4 h-4 mr-2" /> Pengguna</TabsTrigger>
           <TabsTrigger value="packages" data-testid="tab-admin-packages"><Package className="w-4 h-4 mr-2" /> Paket Soal</TabsTrigger>
         </TabsList>
+        <TabsContent value="dashboard"><DashboardTab /></TabsContent>
         <TabsContent value="settings"><SettingsTab /></TabsContent>
         <TabsContent value="users"><UsersTab /></TabsContent>
         <TabsContent value="packages"><PackagesTab /></TabsContent>
       </Tabs>
     </Layout>
+  );
+}
+
+function DashboardTab() {
+  const [data, setData] = useState(null);
+  useEffect(() => { (async () => setData((await api.get("/admin/dashboard")).data))(); }, []);
+  if (!data) return <div className="py-12 text-center text-slate-500 text-sm">Memuat dashboard...</div>;
+  const { counts, siswa_per_kelas } = data;
+  const stats = [
+    { label: "Jumlah Guru", value: counts.guru, icon: <GraduationCap className="w-5 h-5" />, color: "text-blue-700", bg: "bg-blue-100" },
+    { label: "Jumlah Pengawas", value: counts.pengawas, icon: <ClipboardCheck className="w-5 h-5" />, color: "text-amber-700", bg: "bg-amber-100" },
+    { label: "Jumlah Siswa", value: counts.siswa, icon: <Users className="w-5 h-5" />, color: "text-emerald-700", bg: "bg-emerald-100" },
+    { label: "Jumlah Paket Soal", value: counts.total_paket, icon: <Package className="w-5 h-5" />, color: "text-slate-800", bg: "bg-slate-100" },
+    { label: "Paket Aktif", value: counts.paket_aktif, icon: <CheckCircle2 className="w-5 h-5" />, color: "text-emerald-700", bg: "bg-emerald-100" },
+    { label: "Paket Nonaktif", value: counts.paket_nonaktif, icon: <XCircle className="w-5 h-5" />, color: "text-slate-500", bg: "bg-slate-100" },
+  ];
+  const maxK = Math.max(1, ...siswa_per_kelas.map((k) => k.count));
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        {stats.map((s, i) => (
+          <Card key={i}>
+            <CardContent className="p-4">
+              <div className={`w-11 h-11 rounded-lg flex items-center justify-center mb-3 ${s.bg} ${s.color}`}>{s.icon}</div>
+              <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">{s.label}</div>
+              <div className={`text-3xl font-bold ${s.color}`} data-testid={`stat-${s.label.toLowerCase().replace(/\s/g,'-')}`}>{s.value}</div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><BookOpen className="w-4 h-4" /> Distribusi Siswa Per Kelas</CardTitle></CardHeader>
+        <CardContent>
+          {siswa_per_kelas.length === 0 ? (
+            <div className="text-center py-8 text-slate-500 text-sm">Belum ada data siswa dengan kelas terisi</div>
+          ) : (
+            <div className="space-y-3">
+              {siswa_per_kelas.map((k) => (
+                <div key={k.kelas} className="flex items-center gap-3">
+                  <div className="w-16 text-sm font-semibold text-slate-800">Kelas {k.kelas}</div>
+                  <div className="flex-1 h-8 bg-slate-100 rounded-md overflow-hidden relative">
+                    <div className="h-full flex items-center px-3 text-white text-sm font-semibold transition-all"
+                         style={{ width: `${(k.count / maxK) * 100}%`, background: "linear-gradient(90deg, #0A2540, #1e3a8a)" }}>
+                      {k.count} siswa
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -170,14 +227,35 @@ function SettingsTab() {
             <Input data-testid="input-app-name" value={f.app_name || ""} onChange={(e) => setF({...f, app_name: e.target.value})} placeholder="Asesmen Garuda" />
           </div>
         </div>
-        <div className="grid md:grid-cols-2 gap-4">
-          <div><Label>Nama Sekolah</Label><Input data-testid="input-school-name" value={f.school_name || ""} onChange={(e) => setF({...f, school_name: e.target.value})} /></div>
-          <div><Label>Alamat Sekolah</Label><Input value={f.school_address || ""} onChange={(e) => setF({...f, school_address: e.target.value})} /></div>
-          <div><Label>Kota</Label><Input value={f.school_city || ""} onChange={(e) => setF({...f, school_city: e.target.value})} /></div>
-          <div><Label>Nama Kepala Sekolah</Label><Input data-testid="input-principal" value={f.principal_name || ""} onChange={(e) => setF({...f, principal_name: e.target.value})} /></div>
-          <div><Label>NIP Kepala Sekolah</Label><Input value={f.principal_nip || ""} onChange={(e) => setF({...f, principal_nip: e.target.value})} /></div>
-          <div><Label>Logo URL</Label><Input value={f.logo_url || ""} onChange={(e) => setF({...f, logo_url: e.target.value})} placeholder="https://..." /></div>
+
+        <div className="pt-4 border-t border-slate-200">
+          <Label className="text-xs uppercase tracking-wide text-slate-500 flex items-center gap-2"><ImageIcon className="w-3.5 h-3.5" /> Tampilan Halaman Login</Label>
+          <div className="grid md:grid-cols-2 gap-4 mt-2">
+            <div className="md:col-span-2">
+              <Label>URL Gambar Hero (halaman login)</Label>
+              <Input data-testid="input-hero-image" value={f.hero_image_url || ""} onChange={(e) => setF({...f, hero_image_url: e.target.value})} placeholder="https://images.unsplash.com/... atau URL logo/gambar sekolah" />
+              {f.hero_image_url && <img src={f.hero_image_url} alt="preview" className="mt-2 h-32 rounded-md border border-slate-200 object-cover" />}
+            </div>
+            <div><Label>Tagline (chip kecil di atas judul)</Label><Input value={f.hero_tagline || ""} onChange={(e) => setF({...f, hero_tagline: e.target.value})} placeholder="Sistem Asesmen Terintegrasi" /></div>
+            <div><Label>Headline (judul besar)</Label><Input value={f.hero_headline || ""} onChange={(e) => setF({...f, hero_headline: e.target.value})} placeholder="Ujian sekolah yang rapi, aman, terpercaya." /></div>
+            <div className="md:col-span-2"><Label>Sub-headline (deskripsi)</Label><Input value={f.hero_subheadline || ""} onChange={(e) => setF({...f, hero_subheadline: e.target.value})} placeholder="Kelola paket soal, pantau ujian secara realtime..." /></div>
+            <div className="md:col-span-2"><Label>URL Logo Sekolah (header semua halaman)</Label><Input value={f.logo_url || ""} onChange={(e) => setF({...f, logo_url: e.target.value})} placeholder="https://..." />
+              {f.logo_url && <img src={f.logo_url} alt="preview" className="mt-2 h-12 rounded border border-slate-200 object-contain" />}
+            </div>
+          </div>
         </div>
+
+        <div className="pt-4 border-t border-slate-200">
+          <Label className="text-xs uppercase tracking-wide text-slate-500">Identitas Sekolah</Label>
+          <div className="grid md:grid-cols-2 gap-4 mt-2">
+            <div><Label>Nama Sekolah</Label><Input data-testid="input-school-name" value={f.school_name || ""} onChange={(e) => setF({...f, school_name: e.target.value})} /></div>
+            <div><Label>Alamat Sekolah</Label><Input value={f.school_address || ""} onChange={(e) => setF({...f, school_address: e.target.value})} /></div>
+            <div><Label>Kota</Label><Input value={f.school_city || ""} onChange={(e) => setF({...f, school_city: e.target.value})} /></div>
+            <div><Label>Nama Kepala Sekolah</Label><Input data-testid="input-principal" value={f.principal_name || ""} onChange={(e) => setF({...f, principal_name: e.target.value})} /></div>
+            <div><Label>NIP Kepala Sekolah</Label><Input value={f.principal_nip || ""} onChange={(e) => setF({...f, principal_nip: e.target.value})} /></div>
+          </div>
+        </div>
+
         <div className="pt-4 border-t border-slate-200">
           <Label className="text-xs uppercase tracking-wide text-slate-500">KOP Laporan</Label>
           <div className="grid md:grid-cols-2 gap-4 mt-2">

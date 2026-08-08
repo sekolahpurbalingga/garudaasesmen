@@ -113,6 +113,10 @@ class SettingsIn(BaseModel):
     kop_line1: Optional[str] = None
     kop_line2: Optional[str] = None
     kop_line3: Optional[str] = None
+    hero_headline: Optional[str] = None
+    hero_subheadline: Optional[str] = None
+    hero_image_url: Optional[str] = None
+    hero_tagline: Optional[str] = None
 
 class QuestionIn(BaseModel):
     kelompok: str  # Literasi | Numerasi
@@ -186,6 +190,66 @@ async def get_settings():
     s = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
     s.pop("id", None)
     return s
+
+@api.get("/announcements")
+async def announcements():
+    pkgs = await db.packages.find({"status": "aktif"}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    return [{
+        "name": p["name"], "mata_pelajaran": p["mata_pelajaran"], "kelas": p["kelas"],
+        "durasi_menit": p["durasi_menit"], "jadwal_mulai": p.get("jadwal_mulai"),
+        "jadwal_selesai": p.get("jadwal_selesai"),
+    } for p in pkgs]
+
+# ---------- Admin Dashboard ----------
+@api.get("/admin/dashboard")
+async def admin_dashboard(user=Depends(require_role("admin"))):
+    guru = await db.users.count_documents({"role": "guru"})
+    pengawas = await db.users.count_documents({"role": "pengawas"})
+    siswa = await db.users.count_documents({"role": "siswa"})
+    admin_c = await db.users.count_documents({"role": "admin"})
+    total_pkg = await db.packages.count_documents({})
+    pkg_aktif = await db.packages.count_documents({"status": "aktif"})
+    pkg_nonaktif = await db.packages.count_documents({"status": "nonaktif"})
+    total_soal = await db.questions.count_documents({})
+    # siswa per kelas
+    pipeline = [{"$match": {"role": "siswa", "kelas": {"$nin": [None, ""]}}},
+                {"$group": {"_id": "$kelas", "count": {"$sum": 1}}},
+                {"$sort": {"_id": 1}}]
+    per_kelas = [{"kelas": doc["_id"], "count": doc["count"]} async for doc in db.users.aggregate(pipeline)]
+    return {
+        "counts": {"guru": guru, "pengawas": pengawas, "siswa": siswa, "admin": admin_c,
+                   "total_paket": total_pkg, "paket_aktif": pkg_aktif, "paket_nonaktif": pkg_nonaktif,
+                   "total_soal": total_soal},
+        "siswa_per_kelas": per_kelas,
+    }
+
+# ---------- Guru Class Analytics ----------
+@api.get("/guru/class-analytics")
+async def guru_class_analytics(user=Depends(require_role("guru", "admin"))):
+    q = {"created_by": user["id"]} if user["role"] == "guru" else {}
+    pkgs = await db.packages.find(q, {"_id": 0}).to_list(500)
+    pids = [p["id"] for p in pkgs]
+    sessions = await db.exam_sessions.find({"package_id": {"$in": pids}, "submitted": True}, {"_id": 0}).to_list(2000)
+    # Group by kelas
+    bykls = {}
+    for s in sessions:
+        kls = s.get("kelas") or "Tanpa Kelas"
+        if kls not in bykls: bykls[kls] = {"lit": [], "num": [], "akhir": [], "count": 0}
+        bykls[kls]["lit"].append(s.get("nilai_literasi", 0))
+        bykls[kls]["num"].append(s.get("nilai_numerasi", 0))
+        bykls[kls]["akhir"].append(s.get("nilai_akhir", 0))
+        bykls[kls]["count"] += 1
+    result = []
+    for kls, v in sorted(bykls.items()):
+        n = max(1, len(v["lit"]))
+        result.append({
+            "kelas": kls,
+            "avg_literasi": sum(v["lit"]) / n,
+            "avg_numerasi": sum(v["num"]) / n,
+            "avg_akhir": sum(v["akhir"]) / n,
+            "count": v["count"],
+        })
+    return result
 
 # ---------- Admin ----------
 @api.put("/admin/settings")

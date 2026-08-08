@@ -24,6 +24,7 @@ export default function SiswaExam() {
   const [reviewing, setReviewing] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState(null);
+  const [reviewMode, setReviewMode] = useState(false);
   const answersRef = useRef({});
   const submittedRef = useRef(false);
 
@@ -221,13 +222,13 @@ export default function SiswaExam() {
                 Selanjutnya <ChevronRight className="w-4 h-4 ml-1" />
               </Button>
             ) : allAnswered ? (
-              !timeExpired ? (
-                <Button variant="secondary" onClick={() => setReviewing(true)} data-testid="btn-review">
-                  Periksa Ulang
-                </Button>
-              ) : (
+              timeExpired || reviewMode ? (
                 <Button style={{ background: "#8B1538" }} className="text-white" onClick={() => doSubmit(false)} data-testid="btn-submit">
                   <Send className="w-4 h-4 mr-1" /> Kirim
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={() => { setReviewMode(true); setIdx(0); toast.info("Silakan periksa jawaban dari nomor 1. Klik 'Kirim' pada halaman terakhir untuk mengirim."); }} data-testid="btn-review">
+                  Periksa Ulang
                 </Button>
               )
             ) : (
@@ -261,10 +262,10 @@ export default function SiswaExam() {
                 <div className="flex items-center gap-2"><div className="w-3 h-3 bg-amber-500 rounded-sm" /> Ragu-ragu</div>
                 <div className="flex items-center gap-2"><div className="w-3 h-3 bg-white border border-slate-400 rounded-sm" /> Belum</div>
               </div>
-              {allAnswered && !timeExpired && (
-                <Button className="w-full mt-4" variant="secondary" onClick={() => setReviewing(true)} data-testid="btn-review-side">Periksa Ulang</Button>
+              {allAnswered && !timeExpired && !reviewMode && (
+                <Button className="w-full mt-4" variant="secondary" onClick={() => { setReviewMode(true); setIdx(0); toast.info("Silakan periksa jawaban dari nomor 1"); }} data-testid="btn-review-side">Periksa Ulang</Button>
               )}
-              {timeExpired && (
+              {(timeExpired || (reviewMode && allAnswered)) && (
                 <Button className="w-full mt-4 text-white" style={{ background: "#8B1538" }} onClick={() => doSubmit(false)} data-testid="btn-submit-side">
                   <Send className="w-4 h-4 mr-1" /> Kirim Sekarang
                 </Button>
@@ -276,15 +277,12 @@ export default function SiswaExam() {
 
       <Dialog open={reviewing} onOpenChange={setReviewing}>
         <DialogContent>
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Periksa Ulang Jawaban</DialogTitle></DialogHeader>
-          <p className="text-sm text-slate-600">
-            {timeExpired ? "Waktu telah habis. Anda hanya bisa mengirim jawaban." :
-              "Anda dapat memeriksa kembali jawaban. Tombol Kirim akan muncul saat waktu habis, atau tekan Kirim Sekarang untuk mengirim lebih awal."}
-          </p>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Konfirmasi Kirim</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-600">Yakin ingin mengirim jawaban sekarang? Jawaban tidak dapat diubah setelah dikirim.</p>
           <div className="flex gap-2 mt-4">
-            <Button variant="outline" className="flex-1" onClick={() => setReviewing(false)}>Kembali Periksa</Button>
+            <Button variant="outline" className="flex-1" onClick={() => setReviewing(false)}>Batal</Button>
             <Button className="flex-1 text-white" style={{ background: "#8B1538" }} onClick={() => { setReviewing(false); doSubmit(false); }} data-testid="btn-submit-confirm">
-              <Send className="w-4 h-4 mr-1" /> Kirim Sekarang
+              <Send className="w-4 h-4 mr-1" /> Ya, Kirim
             </Button>
           </div>
         </DialogContent>
