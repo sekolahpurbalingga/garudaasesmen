@@ -139,10 +139,7 @@ export default function SiswaExam() {
                 <div className="p-4 rounded-md border-2" style={{ borderColor: "#8B1538" }}><div className="text-xs uppercase" style={{ color: "#8B1538" }}>Nilai Akhir</div><div className="text-3xl font-bold" style={{ color: "#8B1538" }}>{na.toFixed(1)}</div></div>
               </div>
               <div className="flex gap-3 justify-center">
-                <a href={`${API}/reports/siswa/${sid}`} target="_blank" rel="noreferrer">
-                  <Button data-testid="btn-download-siswa-report"><FileDown className="w-4 h-4 mr-1" /> Unduh Laporan PDF</Button>
-                </a>
-                <Button variant="outline" onClick={() => nav("/siswa")}>Kembali</Button>
+                <Button variant="outline" onClick={() => nav("/siswa")}>Kembali ke Beranda</Button>
               </div>
             </CardContent>
           </Card>

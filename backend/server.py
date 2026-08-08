@@ -745,6 +745,22 @@ async def answers_excel(package_id: str, user=Depends(require_role("guru", "admi
 # ---------- PDF reports ----------
 def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
     width, _ = A4
+    # Logo on the left side, vertically aligned with KOP text block
+    logo_url = settings.get("logo_url")
+    if logo_url:
+        try:
+            import urllib.request, ssl
+            from reportlab.lib.utils import ImageReader
+            ctx = ssl.create_default_context()
+            req = urllib.request.Request(logo_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=6, context=ctx) as resp:
+                img_data = io.BytesIO(resp.read())
+            img = ImageReader(img_data)
+            # Vertically align logo with KOP text (top of KOP ~ y_start+5, bottom ~ y_start-52)
+            c.drawImage(img, 2*cm, y_start - 52, width=2*cm, height=2.1*cm,
+                        preserveAspectRatio=True, mask="auto")
+        except Exception as _e:
+            logger.warning(f"Logo fetch failed: {_e}")
     c.setFont("Helvetica-Bold", 11)
     c.drawCentredString(width/2, y_start, settings.get("kop_line1") or "PEMERINTAH KABUPATEN")
     c.drawCentredString(width/2, y_start - 14, settings.get("kop_line2") or "DINAS PENDIDIKAN")
@@ -866,9 +882,9 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN SISWA")
     y -= 30
     c.setFont("Helvetica", 10)
-    c.drawString(2*cm, y, f"Nama Siswa : {s.get('user_name','')}"); y -= 14
-    c.drawString(2*cm, y, f"Kelas      : {s.get('kelas','')}"); y -= 14
-    c.drawString(2*cm, y, f"Mata Pelajaran : {p.get('mata_pelajaran','')}"); y -= 24
+    c.drawString(2*cm, y, f"Nama Siswa      : {s.get('user_name','')}"); y -= 14
+    c.drawString(2*cm, y, f"Kelas           : {s.get('kelas','')}"); y -= 14
+    c.drawString(2*cm, y, f"Mata Pelajaran  : {p.get('mata_pelajaran','')}"); y -= 24
     # table
     c.setFont("Helvetica-Bold", 10)
     c.drawString(2*cm, y, "No"); c.drawString(3*cm, y, "Mata Pelajaran")
@@ -881,13 +897,15 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     c.drawString(2*cm, y, "1"); c.drawString(3*cm, y, p.get("mata_pelajaran", "-"))
     c.drawString(9*cm, y, f"{nl:.2f}"); c.drawString(12.5*cm, y, f"{nn:.2f}")
     c.drawString(16*cm, y, f"{jum:.2f}"); c.drawString(18*cm, y, f"{rata:.2f}")
-    y -= 12; c.line(2*cm, y, width - 2*cm, y); y -= 30
-    c.setFont("Helvetica-Bold", 11)
-    c.drawString(2*cm, y, f"Nilai Akhir : {s.get('nilai_akhir', 0):.2f}")
-    # signature bottom-right
+    y -= 12; c.line(2*cm, y, width - 2*cm, y); y -= 24
+    # Centered date + right-aligned signature block
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
+    kota = settings.get("school_city") or "Purbalingga"
     c.setFont("Helvetica", 10)
-    c.drawRightString(width - 2*cm, 4.4*cm, f"Purbalingga, {tanggal}")
+    c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
+    # Signature bottom-right after the table
+    c.setFont("Helvetica", 10)
+    c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
     c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
     c.setFont("Helvetica-Bold", 10)
     c.drawRightString(width - 2*cm, 1.8*cm, settings.get("principal_name") or "(______________)")
@@ -899,6 +917,75 @@ async def report_siswa(session_id: str, user=Depends(get_current_user)):
     c.save(); buf.seek(0)
     return StreamingResponse(buf, media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=hasil_siswa.pdf"})
+
+@api.get("/reports/siswa-lengkap")
+async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
+    sessions = await db.exam_sessions.find({"user_id": user["id"], "submitted": True}, {"_id": 0}).sort("submitted_at", 1).to_list(200)
+    if not sessions:
+        raise HTTPException(400, "Belum ada asesmen yang selesai")
+    pids = list({s["package_id"] for s in sessions})
+    pkgs = await db.packages.find({"id": {"$in": pids}}, {"_id": 0}).to_list(500)
+    pmap = {p["id"]: p for p in pkgs}
+    settings = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
+    buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=A4); width, height = A4
+    _draw_kop(c, settings, height - 2*cm)
+    y = height - 5*cm
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN SISWA")
+    y -= 30
+    c.setFont("Helvetica", 10)
+    c.drawString(2*cm, y, f"Nama Siswa : {user['name']}"); y -= 14
+    c.drawString(2*cm, y, f"Kelas      : {user.get('kelas','-')}"); y -= 24
+    # Header
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(2*cm, y, "No"); c.drawString(3*cm, y, "Mata Pelajaran")
+    c.drawString(9*cm, y, "N. Literasi"); c.drawString(12*cm, y, "N. Numerasi")
+    c.drawString(15.2*cm, y, "Jumlah"); c.drawString(17.6*cm, y, "Rata-rata")
+    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 14
+    c.setFont("Helvetica", 10)
+    total_lit = total_num = total_jum = total_rata = 0.0
+    for i, s in enumerate(sessions, 1):
+        if y < 6*cm: c.showPage(); y = height - 3*cm
+        p = pmap.get(s["package_id"], {})
+        nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0)
+        jum = nl + nn; rata = jum / 2
+        c.drawString(2*cm, y, str(i))
+        c.drawString(3*cm, y, (p.get("mata_pelajaran") or "-")[:40])
+        c.drawString(9*cm, y, f"{nl:.2f}")
+        c.drawString(12*cm, y, f"{nn:.2f}")
+        c.drawString(15.2*cm, y, f"{jum:.2f}")
+        c.drawString(17.6*cm, y, f"{rata:.2f}")
+        total_lit += nl; total_num += nn; total_jum += jum; total_rata += rata
+        y -= 14
+    # summary row
+    c.line(2*cm, y+4, width - 2*cm, y+4)
+    n = max(1, len(sessions))
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(3*cm, y - 4, "RATA-RATA")
+    c.drawString(9*cm, y - 4, f"{total_lit/n:.2f}")
+    c.drawString(12*cm, y - 4, f"{total_num/n:.2f}")
+    c.drawString(15.2*cm, y - 4, f"{total_jum/n:.2f}")
+    c.drawString(17.6*cm, y - 4, f"{total_rata/n:.2f}")
+    y -= 12; c.line(2*cm, y, width - 2*cm, y); y -= 28
+    # Centered date
+    tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
+    kota = settings.get("school_city") or "Purbalingga"
+    c.setFont("Helvetica", 10)
+    c.drawCentredString(width/2, y, f"Disahkan di {kota}, {tanggal}")
+    # Bottom-right signature
+    c.setFont("Helvetica", 10)
+    c.drawRightString(width - 2*cm, 4.4*cm, "Mengetahui,")
+    c.drawRightString(width - 2*cm, 4*cm, "Kepala Sekolah")
+    c.setFont("Helvetica-Bold", 10)
+    c.drawRightString(width - 2*cm, 1.8*cm, settings.get("principal_name") or "(______________)")
+    if settings.get("principal_nip"):
+        c.setFont("Helvetica", 9)
+        c.drawRightString(width - 2*cm, 1.4*cm, f"NIP. {settings['principal_nip']}")
+    c.setFont("Helvetica", 6); c.setFillColor(colors.HexColor("#8B1538"))
+    c.drawCentredString(width/2, 0.8*cm, "Tim Kurikulum (App by: eka sbn Artmedia)")
+    c.save(); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=laporan_lengkap_siswa.pdf"})
 
 # ---------- Include Router ----------
 app.include_router(api)

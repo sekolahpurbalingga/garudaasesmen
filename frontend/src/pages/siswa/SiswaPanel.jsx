@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { PlayCircle, FileDown, Clock, BookOpen, Trophy, CheckCircle2, Megaphone } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -30,7 +31,6 @@ export default function SiswaPanel() {
 
   const startExam = async () => {
     if (!starting) return;
-    // If already submitted, block re-entry (open result instead)
     const existing = sessionFor(starting.id);
     if (existing?.submitted) { toast.info("Anda sudah menyelesaikan paket ini"); setStarting(null); return; }
     try {
@@ -44,8 +44,19 @@ export default function SiswaPanel() {
   const avg = done.length ? done.reduce((a, s) => a + (s.nilai_akhir || 0), 0) / done.length : 0;
   const best = done.length ? Math.max(...done.map((s) => s.nilai_akhir || 0)) : 0;
 
+  // Only show announcements for packages NOT yet done
+  const announcePkgs = pkgs.filter((p) => !sessionFor(p.id)?.submitted);
+
+  const downloadBtn = done.length > 0 ? (
+    <a href={`${API}/reports/siswa-lengkap`} target="_blank" rel="noreferrer" data-testid="btn-download-lengkap">
+      <Button variant="outline" style={{ borderColor: "#8B1538", color: "#8B1538" }}>
+        <FileDown className="w-4 h-4 mr-1.5" /> Unduh Laporan PDF
+      </Button>
+    </a>
+  ) : null;
+
   return (
-    <Layout title={`Beranda ${user?.name?.split(" ")[0] || "Siswa"}`}>
+    <Layout title={`Beranda ${user?.name?.split(" ")[0] || "Siswa"}`} right={downloadBtn}>
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
         <Card><CardContent className="p-4 flex items-center gap-3">
@@ -62,18 +73,18 @@ export default function SiswaPanel() {
         </CardContent></Card>
       </div>
 
-      {/* Announcements */}
-      {pkgs.length > 0 && (
+      {/* Announcements — only paket yang belum dikerjakan */}
+      {announcePkgs.length > 0 && (
         <Card className="mb-6 border-l-4" style={{ borderLeftColor: "#8B1538" }}>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <Megaphone className="w-4 h-4" style={{ color: "#8B1538" }} />
-              Pengumuman Paket Aktif ({pkgs.length})
+              Pengumuman Paket Aktif ({announcePkgs.length})
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
             <div className="grid md:grid-cols-2 gap-2">
-              {pkgs.map((p) => (
+              {announcePkgs.map((p) => (
                 <div key={p.id} className="p-3 rounded-md bg-slate-50 border border-slate-200 text-sm flex items-start gap-3">
                   <div className="w-8 h-8 rounded-md flex items-center justify-center text-white shrink-0" style={{ background: "#8B1538" }}>
                     <BookOpen className="w-4 h-4" />
@@ -118,15 +129,10 @@ export default function SiswaPanel() {
               </CardHeader>
               <CardContent>
                 {submitted ? (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-1 text-center">
-                      <div className="p-2 rounded bg-slate-50"><div className="text-[10px] text-slate-500 uppercase">Lit</div><div className="text-sm font-bold">{(s.nilai_literasi || 0).toFixed(1)}</div></div>
-                      <div className="p-2 rounded bg-slate-50"><div className="text-[10px] text-slate-500 uppercase">Num</div><div className="text-sm font-bold">{(s.nilai_numerasi || 0).toFixed(1)}</div></div>
-                      <div className="p-2 rounded" style={{ background: "#FEF3C7" }}><div className="text-[10px] uppercase" style={{ color: "#8B1538" }}>Akhir</div><div className="text-sm font-bold" style={{ color: "#8B1538" }}>{(s.nilai_akhir || 0).toFixed(1)}</div></div>
-                    </div>
-                    <a href={`${API}/reports/siswa/${s.id}`} target="_blank" rel="noreferrer" className="block">
-                      <Button variant="outline" size="sm" className="w-full" data-testid={`btn-download-${p.id}`}><FileDown className="w-4 h-4 mr-1" /> Unduh Laporan PDF</Button>
-                    </a>
+                  <div className="grid grid-cols-3 gap-1 text-center">
+                    <div className="p-2 rounded bg-slate-50"><div className="text-[10px] text-slate-500 uppercase">Lit</div><div className="text-sm font-bold">{(s.nilai_literasi || 0).toFixed(1)}</div></div>
+                    <div className="p-2 rounded bg-slate-50"><div className="text-[10px] text-slate-500 uppercase">Num</div><div className="text-sm font-bold">{(s.nilai_numerasi || 0).toFixed(1)}</div></div>
+                    <div className="p-2 rounded" style={{ background: "#FEF3C7" }}><div className="text-[10px] uppercase" style={{ color: "#8B1538" }}>Akhir</div><div className="text-sm font-bold" style={{ color: "#8B1538" }}>{(s.nilai_akhir || 0).toFixed(1)}</div></div>
                   </div>
                 ) : (
                   <Button className="w-full" onClick={() => { setStarting(p); setToken(""); }} data-testid={`btn-start-${p.id}`}>
@@ -139,33 +145,60 @@ export default function SiswaPanel() {
         })}
       </div>
 
-      {/* Riwayat nilai */}
+      {/* Riwayat nilai — table style */}
       {done.length > 0 && (
         <>
           <h2 className="font-display text-lg font-bold mb-3 flex items-center gap-2 text-slate-800"><Trophy className="w-5 h-5" style={{ color: "#8B1538" }} /> Riwayat Nilai Saya</h2>
           <Card>
             <CardContent className="p-0">
-              <div className="divide-y divide-slate-200">
-                {done.map((s) => (
-                  <div key={s.id} className="flex items-center gap-4 p-4">
-                    <div className="w-11 h-11 rounded-lg flex items-center justify-center text-white font-bold" style={{ background: "#0A2540" }}>
-                      {(s.nilai_akhir || 0).toFixed(0)}
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-semibold text-sm">{s.package_name}</div>
-                      <div className="text-xs text-slate-500">{s.mata_pelajaran} · {s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "-"}</div>
-                    </div>
-                    <div className="hidden md:flex items-center gap-4 text-xs">
-                      <div className="text-center"><div className="text-slate-500">Literasi</div><div className="font-bold text-sm">{(s.nilai_literasi || 0).toFixed(1)}</div></div>
-                      <div className="text-center"><div className="text-slate-500">Numerasi</div><div className="font-bold text-sm">{(s.nilai_numerasi || 0).toFixed(1)}</div></div>
-                      <div className="text-center"><div className="text-slate-500">Akhir</div><div className="font-bold text-sm" style={{ color: "#8B1538" }}>{(s.nilai_akhir || 0).toFixed(1)}</div></div>
-                    </div>
-                    <a href={`${API}/reports/siswa/${s.id}`} target="_blank" rel="noreferrer">
-                      <Button variant="outline" size="sm"><FileDown className="w-4 h-4 mr-1" /> PDF</Button>
-                    </a>
-                  </div>
-                ))}
-              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-12">No</TableHead>
+                    <TableHead>Mata Pelajaran</TableHead>
+                    <TableHead>Paket</TableHead>
+                    <TableHead className="text-center">N. Literasi</TableHead>
+                    <TableHead className="text-center">N. Numerasi</TableHead>
+                    <TableHead className="text-center">Jumlah</TableHead>
+                    <TableHead className="text-center">Rata-rata</TableHead>
+                    <TableHead className="text-center">Tanggal</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {done.map((s, i) => {
+                    const nl = s.nilai_literasi || 0, nn = s.nilai_numerasi || 0;
+                    const jum = nl + nn, rata = jum / 2;
+                    return (
+                      <TableRow key={s.id}>
+                        <TableCell>{i + 1}</TableCell>
+                        <TableCell className="font-medium">{s.mata_pelajaran || "-"}</TableCell>
+                        <TableCell className="text-sm text-slate-500">{s.package_name}</TableCell>
+                        <TableCell className="text-center">{nl.toFixed(2)}</TableCell>
+                        <TableCell className="text-center">{nn.toFixed(2)}</TableCell>
+                        <TableCell className="text-center font-semibold">{jum.toFixed(2)}</TableCell>
+                        <TableCell className="text-center font-bold" style={{ color: "#8B1538" }}>{rata.toFixed(2)}</TableCell>
+                        <TableCell className="text-center text-xs text-slate-500">{s.submitted_at ? new Date(s.submitted_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-"}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {done.length > 1 && (() => {
+                    const totalLit = done.reduce((a, s) => a + (s.nilai_literasi || 0), 0);
+                    const totalNum = done.reduce((a, s) => a + (s.nilai_numerasi || 0), 0);
+                    const n = done.length;
+                    const jumAvg = (totalLit + totalNum) / n;
+                    return (
+                      <TableRow className="bg-slate-50 font-semibold">
+                        <TableCell colSpan={3} className="text-right">RATA-RATA</TableCell>
+                        <TableCell className="text-center">{(totalLit / n).toFixed(2)}</TableCell>
+                        <TableCell className="text-center">{(totalNum / n).toFixed(2)}</TableCell>
+                        <TableCell className="text-center">{jumAvg.toFixed(2)}</TableCell>
+                        <TableCell className="text-center" style={{ color: "#8B1538" }}>{(jumAvg / 2).toFixed(2)}</TableCell>
+                        <TableCell></TableCell>
+                      </TableRow>
+                    );
+                  })()}
+                </TableBody>
+              </Table>
             </CardContent>
           </Card>
         </>
