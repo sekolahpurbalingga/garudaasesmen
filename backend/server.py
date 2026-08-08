@@ -547,6 +547,9 @@ async def manual_grade(body: dict, user=Depends(require_role("guru", "admin"))):
     sid = body["session_id"]; qid = body["question_id"]; earned = float(body["earned"])
     s = await db.exam_sessions.find_one({"id": sid}, {"_id": 0})
     if not s: raise HTTPException(404, "Sesi tidak ditemukan")
+    q = await db.questions.find_one({"id": qid}, {"_id": 0})
+    max_score = float(q.get("score", 1.0)) if q else 1.0
+    earned = max(0.0, min(earned, max_score))
     grade = s.get("grade") or {"per_question": {}, "got_lit": 0, "got_num": 0, "total_lit": 0, "total_num": 0}
     per = grade.get("per_question", {})
     old = per.get(qid, {"earned": 0, "kelompok": "Literasi", "score": 0, "manual": True})
