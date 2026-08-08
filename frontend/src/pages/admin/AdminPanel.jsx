@@ -16,15 +16,15 @@ import { Users, Settings, FileSpreadsheet, Upload, Trash2, Plus, Download, Palet
 export default function AdminPanel() {
   return (
     <Layout title="Panel Administrator">
-      <Tabs defaultValue="users" className="w-full">
+      <Tabs defaultValue="settings" className="w-full">
         <TabsList className="mb-6">
+          <TabsTrigger value="settings" data-testid="tab-admin-settings"><Settings className="w-4 h-4 mr-2" /> Pengaturan</TabsTrigger>
           <TabsTrigger value="users" data-testid="tab-admin-users"><Users className="w-4 h-4 mr-2" /> Pengguna</TabsTrigger>
           <TabsTrigger value="packages" data-testid="tab-admin-packages"><Package className="w-4 h-4 mr-2" /> Paket Soal</TabsTrigger>
-          <TabsTrigger value="settings" data-testid="tab-admin-settings"><Settings className="w-4 h-4 mr-2" /> Pengaturan</TabsTrigger>
         </TabsList>
+        <TabsContent value="settings"><SettingsTab /></TabsContent>
         <TabsContent value="users"><UsersTab /></TabsContent>
         <TabsContent value="packages"><PackagesTab /></TabsContent>
-        <TabsContent value="settings"><SettingsTab /></TabsContent>
       </Tabs>
     </Layout>
   );
@@ -163,6 +163,13 @@ function SettingsTab() {
     <Card>
       <CardHeader><CardTitle className="text-base flex items-center gap-2"><Palette className="w-4 h-4" /> Kustomisasi & Identitas Sekolah</CardTitle></CardHeader>
       <CardContent className="space-y-6">
+        <div>
+          <Label className="text-xs uppercase tracking-wide text-slate-500">Identitas Aplikasi</Label>
+          <div className="mt-2">
+            <Label>Nama Aplikasi (tampil di header & login)</Label>
+            <Input data-testid="input-app-name" value={f.app_name || ""} onChange={(e) => setF({...f, app_name: e.target.value})} placeholder="Asesmen Garuda" />
+          </div>
+        </div>
         <div className="grid md:grid-cols-2 gap-4">
           <div><Label>Nama Sekolah</Label><Input data-testid="input-school-name" value={f.school_name || ""} onChange={(e) => setF({...f, school_name: e.target.value})} /></div>
           <div><Label>Alamat Sekolah</Label><Input value={f.school_address || ""} onChange={(e) => setF({...f, school_address: e.target.value})} /></div>

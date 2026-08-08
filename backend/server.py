@@ -100,6 +100,7 @@ class UserCreate(BaseModel):
     kelas: Optional[str] = None
 
 class SettingsIn(BaseModel):
+    app_name: Optional[str] = None
     school_name: Optional[str] = None
     school_address: Optional[str] = None
     school_city: Optional[str] = None
@@ -537,6 +538,94 @@ async def clear_viol(package_id: str = Form(...), user=Depends(require_role("pen
     return {"ok": True}
 
 # ---------- Guru: sessions/answers ----------
+@api.get("/guru/violations")
+async def guru_violations(user=Depends(require_role("guru", "admin"))):
+    pkgs = await db.packages.find({"created_by": user["id"]} if user["role"] == "guru" else {}, {"_id": 0}).to_list(500)
+    pids = [p["id"] for p in pkgs]
+    sessions = await db.exam_sessions.find({"package_id": {"$in": pids}}, {"_id": 0}).to_list(1000)
+    rows = []
+    for s in sessions:
+        pkg = next((p for p in pkgs if p["id"] == s["package_id"]), {})
+        for v in (s.get("violations") or []):
+            rows.append({
+                "user_name": s.get("user_name"), "kelas": s.get("kelas"),
+                "package_name": pkg.get("name"), "package_id": s.get("package_id"),
+                "kind": v.get("kind"), "detail": v.get("detail"), "at": v.get("at"),
+            })
+    rows.sort(key=lambda x: x.get("at", ""), reverse=True)
+    return rows
+
+@api.get("/guru/analytics")
+async def guru_analytics(package_id: str, user=Depends(require_role("guru", "admin"))):
+    qs = await db.questions.find({"package_id": package_id}, {"_id": 0}).sort("nomor", 1).to_list(1000)
+    sessions = await db.exam_sessions.find({"package_id": package_id, "submitted": True}, {"_id": 0}).to_list(500)
+    total = len(sessions) or 1
+    result = []
+    for q in qs:
+        dist = {"A": 0, "B": 0, "C": 0, "D": 0, "kosong": 0, "lain": 0}
+        correct = 0; answered = 0
+        for s in sessions:
+            ans = ((s.get("answers") or {}).get(q["id"]) or {}).get("jawaban", "").strip()
+            if not ans:
+                dist["kosong"] += 1; continue
+            answered += 1
+            if q["bentuk"] == "pg":
+                u = ans.upper()
+                if u in dist: dist[u] += 1
+                else: dist["lain"] += 1
+                if u == str(q.get("kunci", "")).upper(): correct += 1
+            else:
+                if ans.lower().strip() == str(q.get("kunci", "")).lower().strip(): correct += 1
+        pct_correct = (correct / total * 100) if total else 0
+        # Difficulty labeling
+        if pct_correct >= 80: level = "Mudah"
+        elif pct_correct >= 40: level = "Sedang"
+        else: level = "Sulit"
+        result.append({
+            "id": q["id"], "nomor": q["nomor"], "kelompok": q["kelompok"], "bentuk": q["bentuk"],
+            "teks": q["teks"][:120], "kunci": q.get("kunci"),
+            "total_peserta": total, "answered": answered, "correct": correct,
+            "pct_correct": pct_correct, "distribusi": dist, "level": level,
+        })
+    return result
+
+@api.get("/siswa/my-sessions")
+async def siswa_my_sessions(user=Depends(require_role("siswa"))):
+    sessions = await db.exam_sessions.find({"user_id": user["id"]}, {"_id": 0}).to_list(200)
+    # attach package name & mata_pelajaran
+    pids = list({s["package_id"] for s in sessions})
+    pkgs = await db.packages.find({"id": {"$in": pids}}, {"_id": 0}).to_list(500)
+    pmap = {p["id"]: p for p in pkgs}
+    for s in sessions:
+        p = pmap.get(s["package_id"], {})
+        s["package_name"] = p.get("name")
+        s["mata_pelajaran"] = p.get("mata_pelajaran")
+    return sessions
+
+@api.get("/pengawas/stats")
+async def pengawas_stats(package_id: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    p = await db.packages.find_one({"id": package_id}, {"_id": 0})
+    if not p: raise HTTPException(404, "Not found")
+    kelas = p.get("kelas")
+    total_kelas = await db.users.count_documents({"role": "siswa", "kelas": kelas}) if kelas else 0
+    sessions = await db.exam_sessions.find({"package_id": package_id}, {"_id": 0}).to_list(500)
+    mengerjakan = sum(1 for s in sessions if not s.get("submitted"))
+    selesai = sum(1 for s in sessions if s.get("submitted"))
+    total_kecurangan = sum(len(s.get("violations") or []) for s in sessions)
+    return {"total_kelas": total_kelas, "mengerjakan": mengerjakan, "selesai": selesai,
+            "total_kecurangan": total_kecurangan, "belum_mulai": max(0, total_kelas - len(sessions))}
+
+@api.get("/pengawas/violations")
+async def pengawas_violations(package_id: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    sessions = await db.exam_sessions.find({"package_id": package_id}, {"_id": 0}).to_list(500)
+    rows = []
+    for s in sessions:
+        for v in (s.get("violations") or []):
+            rows.append({"user_name": s.get("user_name"), "kelas": s.get("kelas"),
+                        "kind": v.get("kind"), "detail": v.get("detail"), "at": v.get("at")})
+    rows.sort(key=lambda x: x.get("at", ""), reverse=True)
+    return rows
+
 @api.get("/guru/sessions")
 async def guru_sessions(package_id: str, user=Depends(require_role("guru", "admin"))):
     sessions = await db.exam_sessions.find({"package_id": package_id}, {"_id": 0}).to_list(500)
@@ -792,6 +881,7 @@ async def seed():
     if not await db.settings.find_one({"id": "global"}):
         await db.settings.insert_one({
             "id": "global",
+            "app_name": "Asesmen Garuda",
             "school_name": "SD NEGERI 1 PURBALINGGA",
             "school_address": "Jl. Jend. Sudirman No. 1, Purbalingga, Jawa Tengah",
             "school_city": "Purbalingga",

@@ -31,7 +31,7 @@ export function TopBar({ title, right }) {
           )}
           <div>
             <div className="font-display font-bold text-[15px] leading-tight" data-testid="brand-name">
-              Asesmen Garuda
+              {settings.app_name || "Asesmen Garuda"}
             </div>
             <div className="text-[11px] text-slate-500 leading-tight">{settings.school_name || "Sekolah"}</div>
           </div>
