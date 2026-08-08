@@ -1,0 +1,296 @@
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { api, API } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
+import { Clock, ChevronLeft, ChevronRight, HelpCircle, Send, CheckCircle2, FileDown, AlertTriangle } from "lucide-react";
+import { Footer } from "@/components/Layout";
+
+export default function SiswaExam() {
+  const { sid } = useParams();
+  const nav = useNavigate();
+  const { user } = useAuth();
+  const [session, setSession] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({}); // qid -> {jawaban, ragu}
+  const [idx, setIdx] = useState(0);
+  const [remaining, setRemaining] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [result, setResult] = useState(null);
+  const answersRef = useRef({});
+  const submittedRef = useRef(false);
+
+  // Load
+  useEffect(() => {
+    (async () => {
+      try {
+        const s = await api.get(`/exam/session/${sid}`);
+        setSession(s.data); setAnswers(s.data.answers || {}); answersRef.current = s.data.answers || {};
+        if (s.data.submitted) { setSubmitted(true); setResult(s.data); }
+        const q = await api.get(`/packages/${s.data.package_id}/questions`);
+        setQuestions(q.data);
+      } catch { toast.error("Gagal memuat"); nav("/siswa"); }
+    })();
+  }, [sid, nav]);
+
+  // Timer
+  useEffect(() => {
+    if (!session || submitted) return;
+    const start = new Date(session.started_at).getTime();
+    const dur = session.duration_min * 60 * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.floor((start + dur - Date.now()) / 1000));
+      setRemaining(left);
+      if (left === 0 && !submittedRef.current) { doSubmit(true); }
+    };
+    tick(); const iv = setInterval(tick, 1000); return () => clearInterval(iv);
+    // eslint-disable-next-line
+  }, [session, submitted]);
+
+  // Autosave every 3 minutes
+  useEffect(() => {
+    if (submitted) return;
+    const iv = setInterval(async () => {
+      try { await api.post(`/exam/session/${sid}/save`, { answers: answersRef.current }); toast.success("Jawaban tersimpan otomatis", { duration: 2000 }); } catch {}
+    }, 180000);
+    return () => clearInterval(iv);
+  }, [sid, submitted]);
+
+  // Anti-cheat
+  useEffect(() => {
+    if (submitted) return;
+    const violate = (kind, detail = "") => {
+      api.post(`/exam/session/${sid}/violation`, { session_id: sid, kind, detail }).catch(()=>{});
+      toast.error(`Peringatan: ${kind}`, { duration: 3000 });
+    };
+    const onVis = () => { if (document.hidden) violate("tab_switch", "user hid the tab"); };
+    const onBlur = () => violate("blur", "window lost focus");
+    const onCopy = (e) => { e.preventDefault(); violate("copy"); };
+    const onPaste = (e) => { e.preventDefault(); violate("paste"); };
+    const onContext = (e) => { e.preventDefault(); violate("right_click"); };
+    const onFsChange = () => { if (!document.fullscreenElement) violate("fullscreen_exit"); };
+    const onBefore = (e) => { e.preventDefault(); e.returnValue = ""; };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("copy", onCopy);
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("contextmenu", onContext);
+    document.addEventListener("fullscreenchange", onFsChange);
+    window.addEventListener("beforeunload", onBefore);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("paste", onPaste);
+      document.removeEventListener("contextmenu", onContext);
+      document.removeEventListener("fullscreenchange", onFsChange);
+      window.removeEventListener("beforeunload", onBefore);
+    };
+  }, [sid, submitted]);
+
+  const setAns = (qid, val) => {
+    const next = { ...answers, [qid]: { ...(answers[qid] || {}), jawaban: val } };
+    setAnswers(next); answersRef.current = next;
+  };
+  const toggleRagu = (qid) => {
+    const next = { ...answers, [qid]: { ...(answers[qid] || {}), ragu: !(answers[qid]?.ragu) } };
+    setAnswers(next); answersRef.current = next;
+  };
+
+  const doSubmit = useCallback(async (auto=false) => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    try {
+      await api.post(`/exam/session/${sid}/save`, { answers: answersRef.current });
+      const r = await api.post(`/exam/session/${sid}/submit`);
+      setSubmitted(true); setResult(r.data);
+      toast.success(auto ? "Waktu habis, jawaban terkirim" : "Jawaban terkirim");
+    } catch { toast.error("Gagal mengirim"); submittedRef.current = false; }
+  }, [sid]);
+
+  if (!session || questions.length === 0) return <div className="min-h-screen flex items-center justify-center">Memuat...</div>;
+
+  const answeredCount = questions.filter((q) => (answers[q.id]?.jawaban || "").length > 0).length;
+  const allAnswered = answeredCount === questions.length;
+  const cur = questions[idx];
+  const timeExpired = remaining === 0;
+
+  if (submitted && result) {
+    const nl = result.nilai_literasi || 0, nn = result.nilai_numerasi || 0, na = result.nilai_akhir || 0;
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <div className="max-w-2xl mx-auto pt-16 px-6 w-full">
+          <Card className="border-emerald-200">
+            <CardContent className="py-10 text-center">
+              <CheckCircle2 className="w-16 h-16 mx-auto text-emerald-600 mb-4" />
+              <h1 className="font-display text-3xl font-bold mb-1">Asesmen Selesai</h1>
+              <p className="text-slate-500 mb-8">Terima kasih, {user?.name}. Berikut nilai Anda:</p>
+              <div className="grid grid-cols-3 gap-4 mb-8">
+                <div className="p-4 rounded-md bg-slate-50 border border-slate-200"><div className="text-xs text-slate-500 uppercase">Literasi</div><div className="text-3xl font-bold" style={{ color: "#0A2540" }}>{nl.toFixed(1)}</div></div>
+                <div className="p-4 rounded-md bg-slate-50 border border-slate-200"><div className="text-xs text-slate-500 uppercase">Numerasi</div><div className="text-3xl font-bold" style={{ color: "#0A2540" }}>{nn.toFixed(1)}</div></div>
+                <div className="p-4 rounded-md border-2" style={{ borderColor: "#8B1538" }}><div className="text-xs uppercase" style={{ color: "#8B1538" }}>Nilai Akhir</div><div className="text-3xl font-bold" style={{ color: "#8B1538" }}>{na.toFixed(1)}</div></div>
+              </div>
+              <div className="flex gap-3 justify-center">
+                <a href={`${API}/reports/siswa/${sid}`} target="_blank" rel="noreferrer">
+                  <Button data-testid="btn-download-siswa-report"><FileDown className="w-4 h-4 mr-1" /> Unduh Laporan PDF</Button>
+                </a>
+                <Button variant="outline" onClick={() => nav("/siswa")}>Kembali</Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+        <Footer />
+      </div>
+    );
+  }
+
+  const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
+  const ss = String(remaining % 60).padStart(2, "0");
+  const timeUrgent = remaining < 300;
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col exam-lock">
+      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/95 border-b border-slate-200">
+        <div className="max-w-[1400px] mx-auto px-6 py-3 flex items-center gap-4">
+          <div>
+            <div className="font-display font-bold text-sm">Asesmen Garuda</div>
+            <div className="text-[11px] text-slate-500">{user?.name} · {user?.kelas}</div>
+          </div>
+          <div className="flex-1" />
+          <div className={`px-4 py-2 rounded-md font-mono font-bold text-xl flex items-center gap-2 ${timeUrgent ? "bg-red-100 text-red-700 animate-pulse" : "bg-slate-100 text-slate-800"}`} data-testid="exam-timer">
+            <Clock className="w-4 h-4" /> {mm}:{ss}
+          </div>
+          <Badge variant="secondary">{answeredCount} / {questions.length} terjawab</Badge>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-[1400px] mx-auto w-full px-6 py-6 grid lg:grid-cols-[1fr_280px] gap-6">
+        <div>
+          <Card>
+            <CardContent className="p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <Badge>No {cur.nomor}</Badge>
+                <Badge variant="outline">{cur.kelompok}</Badge>
+                <Badge variant="secondary">{cur.bentuk === "pg" ? "Pilihan Ganda" : cur.bentuk === "isian" ? "Isian Singkat" : "Uraian"}</Badge>
+                {answers[cur.id]?.ragu && <Badge className="bg-amber-500">Ragu-ragu</Badge>}
+              </div>
+              <div className="prose max-w-none mb-6 text-slate-800 whitespace-pre-wrap">{cur.teks}</div>
+
+              {cur.bentuk === "pg" && (
+                <div className="space-y-2">
+                  {["A", "B", "C", "D"].map((letter) => {
+                    const text = cur[`pilihan_${letter.toLowerCase()}`];
+                    if (!text) return null;
+                    const selected = answers[cur.id]?.jawaban === letter;
+                    return (
+                      <button key={letter} onClick={() => setAns(cur.id, letter)} data-testid={`opt-${letter}`}
+                        className={`w-full text-left p-3 rounded-md border-2 transition-colors ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
+                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full border-2 mr-3 font-bold text-sm"
+                              style={{ borderColor: selected ? "#0A2540" : "#cbd5e1", background: selected ? "#0A2540" : "white", color: selected ? "white" : "#334155" }}>{letter}</span>
+                        {text}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {cur.bentuk === "isian" && (
+                <Input value={answers[cur.id]?.jawaban || ""} onChange={(e) => setAns(cur.id, e.target.value)} placeholder="Ketik jawaban singkat..." data-testid="input-answer-isian" className="text-base" />
+              )}
+              {cur.bentuk === "uraian" && (
+                <Textarea rows={8} value={answers[cur.id]?.jawaban || ""} onChange={(e) => setAns(cur.id, e.target.value)} placeholder="Uraikan jawaban Anda..." data-testid="input-answer-uraian" />
+              )}
+            </CardContent>
+          </Card>
+          <div className="mt-4 flex items-center justify-between">
+            <Button variant="outline" disabled={idx === 0} onClick={() => setIdx((i) => i - 1)} data-testid="btn-prev">
+              <ChevronLeft className="w-4 h-4 mr-1" /> Sebelumnya
+            </Button>
+            <Button variant="outline" onClick={() => toggleRagu(cur.id)} data-testid="btn-ragu"
+              className={answers[cur.id]?.ragu ? "border-amber-500 text-amber-700" : ""}>
+              <HelpCircle className="w-4 h-4 mr-1" /> Ragu-ragu
+            </Button>
+            {idx < questions.length - 1 ? (
+              <Button onClick={() => setIdx((i) => i + 1)} data-testid="btn-next">
+                Selanjutnya <ChevronRight className="w-4 h-4 ml-1" />
+              </Button>
+            ) : allAnswered ? (
+              !timeExpired ? (
+                <Button variant="secondary" onClick={() => setReviewing(true)} data-testid="btn-review">
+                  Periksa Ulang
+                </Button>
+              ) : (
+                <Button style={{ background: "#8B1538" }} className="text-white" onClick={() => doSubmit(false)} data-testid="btn-submit">
+                  <Send className="w-4 h-4 mr-1" /> Kirim
+                </Button>
+              )
+            ) : (
+              <Button disabled>Isi semua soal</Button>
+            )}
+          </div>
+        </div>
+
+        <aside>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-xs uppercase tracking-wide text-slate-500 mb-3">Navigasi Soal</div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {questions.map((q, i) => {
+                  const a = answers[q.id];
+                  const filled = a?.jawaban;
+                  const ragu = a?.ragu;
+                  const active = i === idx;
+                  let bg = "bg-white", border = "border-slate-300", color = "text-slate-700";
+                  if (filled) { bg = "bg-emerald-600"; border = "border-emerald-600"; color = "text-white"; }
+                  if (ragu) { bg = "bg-amber-500"; border = "border-amber-500"; color = "text-white"; }
+                  if (active) border = "border-slate-900 ring-2 ring-slate-900";
+                  return (
+                    <button key={q.id} onClick={() => setIdx(i)} data-testid={`nav-q-${q.nomor}`}
+                      className={`q-tile h-9 rounded border-2 text-xs font-bold ${bg} ${border} ${color}`}>{q.nomor}</button>
+                  );
+                })}
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-200 space-y-1 text-[11px]">
+                <div className="flex items-center gap-2"><div className="w-3 h-3 bg-emerald-600 rounded-sm" /> Terjawab</div>
+                <div className="flex items-center gap-2"><div className="w-3 h-3 bg-amber-500 rounded-sm" /> Ragu-ragu</div>
+                <div className="flex items-center gap-2"><div className="w-3 h-3 bg-white border border-slate-400 rounded-sm" /> Belum</div>
+              </div>
+              {allAnswered && !timeExpired && (
+                <Button className="w-full mt-4" variant="secondary" onClick={() => setReviewing(true)} data-testid="btn-review-side">Periksa Ulang</Button>
+              )}
+              {timeExpired && (
+                <Button className="w-full mt-4 text-white" style={{ background: "#8B1538" }} onClick={() => doSubmit(false)} data-testid="btn-submit-side">
+                  <Send className="w-4 h-4 mr-1" /> Kirim Sekarang
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        </aside>
+      </main>
+
+      <Dialog open={reviewing} onOpenChange={setReviewing}>
+        <DialogContent>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Periksa Ulang Jawaban</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-600">
+            {timeExpired ? "Waktu telah habis. Anda hanya bisa mengirim jawaban." :
+              "Anda dapat memeriksa kembali jawaban. Tombol Kirim akan muncul saat waktu habis, atau tekan Kirim Sekarang untuk mengirim lebih awal."}
+          </p>
+          <div className="flex gap-2 mt-4">
+            <Button variant="outline" className="flex-1" onClick={() => setReviewing(false)}>Kembali Periksa</Button>
+            <Button className="flex-1 text-white" style={{ background: "#8B1538" }} onClick={() => { setReviewing(false); doSubmit(false); }} data-testid="btn-submit-confirm">
+              <Send className="w-4 h-4 mr-1" /> Kirim Sekarang
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Footer />
+    </div>
+  );
+}

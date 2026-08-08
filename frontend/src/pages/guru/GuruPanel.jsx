@@ -1,0 +1,335 @@
+import React, { useEffect, useState } from "react";
+import Layout from "@/components/Layout";
+import { api, API } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, RefreshCw, FileSpreadsheet, AlertTriangle } from "lucide-react";
+
+export default function GuruPanel() {
+  const [pkgs, setPkgs] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({ name: "", mata_pelajaran: "", kelas: "", durasi_menit: 60, persen_literasi: 50, persen_numerasi: 50, status: "nonaktif" });
+
+  const loadPkgs = async () => setPkgs((await api.get("/packages")).data);
+  useEffect(() => { loadPkgs(); }, []);
+
+  const createPkg = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api.post("/packages", form);
+      toast.success("Paket dibuat");
+      setCreating(false); setForm({ name: "", mata_pelajaran: "", kelas: "", durasi_menit: 60, persen_literasi: 50, persen_numerasi: 50, status: "nonaktif" });
+      loadPkgs(); setSelected(r.data);
+    } catch (e) { toast.error("Gagal membuat"); }
+  };
+
+  const setStatus = async (id, status) => {
+    const fd = new FormData(); fd.append("status", status);
+    await api.patch(`/packages/${id}/status`, fd); loadPkgs();
+    if (selected?.id === id) setSelected({...selected, status});
+  };
+  const delPkg = async (id) => { if (!window.confirm("Hapus paket & semua soalnya?")) return; await api.delete(`/packages/${id}`); loadPkgs(); if (selected?.id === id) setSelected(null); };
+  const duplicate = async (id) => {
+    const kelas = window.prompt("Duplikat untuk kelas apa?"); if (!kelas) return;
+    const fd = new FormData(); fd.append("kelas", kelas);
+    await api.post(`/packages/${id}/duplicate`, fd); toast.success("Terduplikat"); loadPkgs();
+  };
+
+  return (
+    <Layout title="Panel Guru">
+      <div className="grid lg:grid-cols-[380px_1fr] gap-6">
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">Paket Soal Saya</CardTitle>
+              <Dialog open={creating} onOpenChange={setCreating}>
+                <DialogTrigger asChild><Button size="sm" data-testid="btn-create-package"><Plus className="w-4 h-4 mr-1" /> Baru</Button></DialogTrigger>
+                <DialogContent>
+                  <DialogHeader><DialogTitle>Buat Paket Soal</DialogTitle></DialogHeader>
+                  <form onSubmit={createPkg} className="space-y-3">
+                    <div><Label>Nama Paket</Label><Input data-testid="input-pkg-name" value={form.name} onChange={(e)=>setForm({...form, name: e.target.value})} required /></div>
+                    <div><Label>Mata Pelajaran</Label><Input value={form.mata_pelajaran} onChange={(e)=>setForm({...form, mata_pelajaran: e.target.value})} required /></div>
+                    <div><Label>Kelas</Label><Input value={form.kelas} onChange={(e)=>setForm({...form, kelas: e.target.value})} placeholder="6A" required /></div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div><Label>Durasi (menit)</Label><Input type="number" value={form.durasi_menit} onChange={(e)=>setForm({...form, durasi_menit: parseInt(e.target.value)||60})} /></div>
+                      <div><Label>% Literasi</Label><Input type="number" value={form.persen_literasi} onChange={(e)=>setForm({...form, persen_literasi: parseFloat(e.target.value)||0})} /></div>
+                      <div><Label>% Numerasi</Label><Input type="number" value={form.persen_numerasi} onChange={(e)=>setForm({...form, persen_numerasi: parseFloat(e.target.value)||0})} /></div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><Label>Jadwal Mulai</Label><Input type="datetime-local" value={form.jadwal_mulai || ""} onChange={(e)=>setForm({...form, jadwal_mulai: e.target.value})} /></div>
+                      <div><Label>Jadwal Selesai</Label><Input type="datetime-local" value={form.jadwal_selesai || ""} onChange={(e)=>setForm({...form, jadwal_selesai: e.target.value})} /></div>
+                    </div>
+                    <Button type="submit" className="w-full" data-testid="btn-save-package">Simpan</Button>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            </CardHeader>
+            <CardContent className="space-y-2 max-h-[70vh] overflow-y-auto">
+              {pkgs.length === 0 && <p className="text-sm text-slate-500">Belum ada paket. Klik "Baru".</p>}
+              {pkgs.map((p) => (
+                <button key={p.id} onClick={() => setSelected(p)} data-testid={`pkg-${p.id}`}
+                        className={`w-full text-left p-3 rounded-md border transition-colors ${selected?.id === p.id ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="font-medium text-sm">{p.name}</div>
+                    <Badge variant={p.status === "aktif" ? "default" : "secondary"} className="text-[10px]">{p.status}</Badge>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">{p.mata_pelajaran} · Kelas {p.kelas} · Token <span className="font-mono">{p.token}</span></div>
+                </button>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+        <div>
+          {!selected ? (
+            <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di kiri untuk mengelola</CardContent></Card>
+          ) : (
+            <PackageDetail pkg={selected} onDelete={() => delPkg(selected.id)} onStatus={(s)=>setStatus(selected.id, s)} onDuplicate={()=>duplicate(selected.id)} onRefresh={loadPkgs} />
+          )}
+        </div>
+      </div>
+    </Layout>
+  );
+}
+
+function PackageDetail({ pkg, onDelete, onStatus, onDuplicate, onRefresh }) {
+  return (
+    <Tabs defaultValue="questions">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <h2 className="font-display text-xl font-bold">{pkg.name}</h2>
+          <p className="text-sm text-slate-500">{pkg.mata_pelajaran} · Kelas {pkg.kelas} · Durasi {pkg.durasi_menit} menit · Token <span className="font-mono font-bold">{pkg.token}</span></p>
+        </div>
+        <div className="flex gap-2">
+          {pkg.status === "aktif" ? <Button size="sm" variant="outline" onClick={() => onStatus("nonaktif")} data-testid="btn-detail-deactivate">Nonaktifkan</Button> :
+                                     <Button size="sm" onClick={() => onStatus("aktif")} data-testid="btn-detail-activate">Aktifkan</Button>}
+          <Button size="sm" variant="outline" onClick={onDuplicate} data-testid="btn-duplicate"><Copy className="w-4 h-4 mr-1" /> Duplikat</Button>
+          <Button size="sm" variant="ghost" onClick={onDelete}><Trash2 className="w-4 h-4" /></Button>
+        </div>
+      </div>
+      <TabsList>
+        <TabsTrigger value="questions" data-testid="tab-questions">Soal</TabsTrigger>
+        <TabsTrigger value="sessions" data-testid="tab-sessions">Nilai & Jawaban</TabsTrigger>
+        <TabsTrigger value="reports" data-testid="tab-reports">Laporan</TabsTrigger>
+      </TabsList>
+      <TabsContent value="questions"><QuestionsTab pkg={pkg} /></TabsContent>
+      <TabsContent value="sessions"><SessionsTab pkg={pkg} /></TabsContent>
+      <TabsContent value="reports"><ReportsTab pkg={pkg} /></TabsContent>
+    </Tabs>
+  );
+}
+
+function QuestionsTab({ pkg }) {
+  const [qs, setQs] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const emptyQ = { kelompok: "Literasi", bentuk: "pg", nomor: 1, teks: "", pilihan_a: "", pilihan_b: "", pilihan_c: "", pilihan_d: "", kunci: "", score: 1 };
+  const [form, setForm] = useState(emptyQ);
+
+  const load = async () => setQs((await api.get(`/packages/${pkg.id}/questions`)).data);
+  useEffect(() => { load(); }, [pkg.id]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    try {
+      if (editing) { await api.put(`/questions/${editing}`, form); toast.success("Diperbarui"); }
+      else { await api.post(`/packages/${pkg.id}/questions`, form); toast.success("Soal ditambahkan"); }
+      setForm({...emptyQ, nomor: (qs[qs.length-1]?.nomor || 0) + 1});
+      setEditing(null); load();
+    } catch { toast.error("Gagal"); }
+  };
+  const del = async (id) => { if (!window.confirm("Hapus soal?")) return; await api.delete(`/questions/${id}`); load(); };
+  const edit = (q) => { setEditing(q.id); setForm(q); };
+  const importXlsx = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const fd = new FormData(); fd.append("file", f);
+    try { const r = await api.post(`/packages/${pkg.id}/questions/import`, fd); toast.success(`${r.data.imported} soal diimport`); load(); }
+    catch (er) { toast.error(er?.response?.data?.detail || "Gagal"); }
+  };
+
+  return (
+    <div className="grid lg:grid-cols-[1fr_400px] gap-4 mt-4">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-base">Bank Soal ({qs.length})</CardTitle>
+          <div className="flex gap-2">
+            <a href={`${API}/packages/questions/template`}><Button size="sm" variant="outline"><Download className="w-4 h-4 mr-1" /> Template</Button></a>
+            <label className="cursor-pointer">
+              <input type="file" accept=".xlsx" className="hidden" onChange={importXlsx} data-testid="input-import-questions" />
+              <div className="flex items-center px-3 h-8 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"><Upload className="w-3.5 h-3.5 mr-1" /> Import Excel</div>
+            </label>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader><TableRow><TableHead>No</TableHead><TableHead>Kelompok</TableHead><TableHead>Bentuk</TableHead><TableHead>Soal</TableHead><TableHead>Kunci</TableHead><TableHead>Skor</TableHead><TableHead></TableHead></TableRow></TableHeader>
+            <TableBody>
+              {qs.map((q) => (
+                <TableRow key={q.id}>
+                  <TableCell>{q.nomor}</TableCell>
+                  <TableCell><Badge variant="outline" className="text-[10px]">{q.kelompok}</Badge></TableCell>
+                  <TableCell><Badge variant="secondary" className="text-[10px]">{q.bentuk}</Badge></TableCell>
+                  <TableCell className="max-w-[300px] truncate text-sm">{q.teks}</TableCell>
+                  <TableCell className="font-mono text-xs">{q.kunci}</TableCell>
+                  <TableCell>{q.score}</TableCell>
+                  <TableCell className="text-right space-x-1">
+                    <Button size="sm" variant="ghost" onClick={() => edit(q)} data-testid={`btn-edit-q-${q.nomor}`}><Edit className="w-3.5 h-3.5" /></Button>
+                    <Button size="sm" variant="ghost" onClick={() => del(q.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">{editing ? "Edit Soal" : "Tambah Soal"}</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={save} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div><Label>Nomor</Label><Input type="number" value={form.nomor} onChange={(e)=>setForm({...form, nomor: parseInt(e.target.value)||1})} /></div>
+              <div><Label>Kelompok</Label>
+                <Select value={form.kelompok} onValueChange={(v)=>setForm({...form, kelompok: v})}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="Literasi">Literasi</SelectItem><SelectItem value="Numerasi">Numerasi</SelectItem></SelectContent>
+                </Select>
+              </div>
+              <div><Label>Bentuk</Label>
+                <Select value={form.bentuk} onValueChange={(v)=>setForm({...form, bentuk: v})}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="pg">Pilihan Ganda</SelectItem><SelectItem value="isian">Isian Singkat</SelectItem><SelectItem value="uraian">Uraian</SelectItem></SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={3} required /></div>
+            {form.bentuk === "pg" && (
+              <div className="grid grid-cols-2 gap-2">
+                <Input placeholder="Pilihan A" value={form.pilihan_a} onChange={(e)=>setForm({...form, pilihan_a: e.target.value})} />
+                <Input placeholder="Pilihan B" value={form.pilihan_b} onChange={(e)=>setForm({...form, pilihan_b: e.target.value})} />
+                <Input placeholder="Pilihan C" value={form.pilihan_c} onChange={(e)=>setForm({...form, pilihan_c: e.target.value})} />
+                <Input placeholder="Pilihan D" value={form.pilihan_d} onChange={(e)=>setForm({...form, pilihan_d: e.target.value})} />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label>Kunci Jawaban</Label><Input value={form.kunci} onChange={(e)=>setForm({...form, kunci: e.target.value})} placeholder={form.bentuk==="pg"?"A/B/C/D":"jawaban"} /></div>
+              <div><Label>Skor</Label><Input type="number" step="0.5" value={form.score} onChange={(e)=>setForm({...form, score: parseFloat(e.target.value)||1})} /></div>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1" data-testid="btn-save-question">{editing ? "Perbarui" : "Tambah"}</Button>
+              {editing && <Button type="button" variant="outline" onClick={()=>{setEditing(null); setForm(emptyQ);}}>Batal</Button>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function SessionsTab({ pkg }) {
+  const [sessions, setSessions] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [qs, setQs] = useState([]);
+  const load = async () => setSessions((await api.get(`/guru/sessions?package_id=${pkg.id}`)).data);
+  useEffect(() => { load(); (async ()=> setQs((await api.get(`/packages/${pkg.id}/questions`)).data))(); }, [pkg.id]);
+
+  const grade = async (session_id, question_id, earned) => {
+    await api.post("/guru/manual-grade", { session_id, question_id, earned: parseFloat(earned) });
+    toast.success("Nilai disimpan"); load();
+    if (selected?.id === session_id) {
+      const s = await api.get(`/exam/session/${session_id}`); setSelected(s.data);
+    }
+  };
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-sm text-slate-500">{sessions.length} peserta</div>
+        <a href={`${API}/guru/answers-excel?package_id=${pkg.id}`}><Button size="sm" variant="outline"><FileSpreadsheet className="w-4 h-4 mr-1" /> Download Excel Jawaban</Button></a>
+      </div>
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader><TableRow><TableHead>Nama</TableHead><TableHead>Kelas</TableHead><TableHead>Literasi</TableHead><TableHead>Numerasi</TableHead><TableHead>Nilai Akhir</TableHead><TableHead>Kecurangan</TableHead><TableHead>Status</TableHead><TableHead></TableHead></TableRow></TableHeader>
+            <TableBody>
+              {sessions.map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell className="font-medium">{s.user_name}</TableCell>
+                  <TableCell>{s.kelas}</TableCell>
+                  <TableCell>{(s.nilai_literasi || 0).toFixed(2)}</TableCell>
+                  <TableCell>{(s.nilai_numerasi || 0).toFixed(2)}</TableCell>
+                  <TableCell className="font-bold">{(s.nilai_akhir || 0).toFixed(2)}</TableCell>
+                  <TableCell>{s.violations?.length ? <Badge variant="destructive">{s.violations.length}</Badge> : "-"}</TableCell>
+                  <TableCell>{s.submitted ? <Badge>Selesai</Badge> : <Badge variant="secondary">Berjalan</Badge>}</TableCell>
+                  <TableCell><Button size="sm" variant="outline" onClick={() => setSelected(s)} data-testid={`btn-view-session-${s.id}`}>Lihat</Button></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      <Dialog open={!!selected} onOpenChange={(o)=>{if (!o) setSelected(null);}}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Jawaban {selected?.user_name}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            {qs.map((q) => {
+              const a = selected?.answers?.[q.id] || {};
+              const pg = selected?.grade?.per_question?.[q.id] || {};
+              return (
+                <div key={q.id} className="p-3 border border-slate-200 rounded-md">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Badge variant="outline" className="text-[10px]">No {q.nomor}</Badge>
+                    <Badge variant="secondary" className="text-[10px]">{q.kelompok}</Badge>
+                    <Badge variant="secondary" className="text-[10px]">{q.bentuk}</Badge>
+                    {pg.manual && <Badge variant="destructive" className="text-[10px]">Perlu Koreksi</Badge>}
+                  </div>
+                  <div className="text-sm mb-1">{q.teks}</div>
+                  <div className="text-sm text-slate-700 bg-slate-50 p-2 rounded">Jawaban: <span className="font-mono">{a.jawaban || "-"}</span></div>
+                  {q.bentuk !== "pg" && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <Label className="text-xs">Nilai (max {q.score}):</Label>
+                      <Input type="number" step="0.5" max={q.score} min={0} defaultValue={pg.earned || 0}
+                             className="w-24 h-8" onBlur={(e) => grade(selected.id, q.id, e.target.value)} data-testid={`grade-${q.id}`} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ReportsTab({ pkg }) {
+  return (
+    <div className="mt-4 grid md:grid-cols-2 gap-4">
+      <Card>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> Laporan Nilai</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-sm text-slate-500 mb-3">PDF laporan nilai lengkap KOP, tertinggi, terendah, rata-rata, tanda tangan.</p>
+          <a href={`${API}/reports/nilai/${pkg.id}`} target="_blank" rel="noreferrer">
+            <Button className="w-full" data-testid="btn-download-nilai"><Download className="w-4 h-4 mr-1" /> Unduh PDF Nilai</Button>
+          </a>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><ClipboardList className="w-4 h-4" /> Rekap Jawaban</CardTitle></CardHeader>
+        <CardContent>
+          <p className="text-sm text-slate-500 mb-3">PDF rekap jawaban seluruh siswa dengan KOP dan pengesahan.</p>
+          <a href={`${API}/reports/answers/${pkg.id}`} target="_blank" rel="noreferrer">
+            <Button className="w-full" variant="outline" data-testid="btn-download-answers"><Download className="w-4 h-4 mr-1" /> Unduh PDF Jawaban</Button>
+          </a>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

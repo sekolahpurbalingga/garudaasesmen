@@ -1,56 +1,56 @@
-import { useEffect } from "react";
+import React from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Toaster } from "sonner";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { SettingsProvider } from "@/context/SettingsContext";
+import Login from "@/pages/Login";
+import AdminPanel from "@/pages/admin/AdminPanel";
+import GuruPanel from "@/pages/guru/GuruPanel";
+import PengawasPanel from "@/pages/pengawas/PengawasPanel";
+import SiswaPanel from "@/pages/siswa/SiswaPanel";
+import SiswaExam from "@/pages/siswa/SiswaExam";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+function Protected({ roles, children }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <div className="min-h-screen flex items-center justify-center text-slate-500">Memuat...</div>;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
+  if (roles && !roles.includes(user.role)) {
+    const home = { admin: "/admin", guru: "/guru", pengawas: "/pengawas", siswa: "/siswa" }[user.role] || "/login";
+    return <Navigate to={home} replace />;
+  }
+  return children;
+}
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
+function Root() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="min-h-screen flex items-center justify-center text-slate-500">Memuat...</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  const home = { admin: "/admin", guru: "/guru", pengawas: "/pengawas", siswa: "/siswa" }[user.role] || "/login";
+  return <Navigate to={home} replace />;
+}
 
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
+export default function App() {
   return (
     <div className="App">
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
+        <SettingsProvider>
+          <AuthProvider>
+            <Toaster position="top-right" richColors />
+            <Routes>
+              <Route path="/" element={<Root />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/admin" element={<Protected roles={["admin"]}><AdminPanel /></Protected>} />
+              <Route path="/guru" element={<Protected roles={["guru", "admin"]}><GuruPanel /></Protected>} />
+              <Route path="/pengawas" element={<Protected roles={["pengawas", "admin"]}><PengawasPanel /></Protected>} />
+              <Route path="/siswa" element={<Protected roles={["siswa"]}><SiswaPanel /></Protected>} />
+              <Route path="/siswa/exam/:sid" element={<Protected roles={["siswa"]}><SiswaExam /></Protected>} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </AuthProvider>
+        </SettingsProvider>
       </BrowserRouter>
     </div>
   );
 }
-
-export default App;

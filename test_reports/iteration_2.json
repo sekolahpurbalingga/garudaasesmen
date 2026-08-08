@@ -1,0 +1,31 @@
+{
+  "summary": "Iteration 2: End-to-end retest after backend bug fixes. All 27 backend pytest cases PASSED (auth for 4 roles, admin user create without _id, package create without name, questions CRUD, activation, token, siswa exam start w/ wrong+correct token, save/violation, pengawas activity, clear violations, get token, auto-submit grading with 60/40 weights, manual grading recompute, Excel/PDF exports, duplicate, delete, session ACL). Frontend Playwright: all 4 role logins land on correct routes; guru package create dialog + save works; questions/sessions/reports tabs visible; question add works; activate works; siswa can retrieve token via API, start exam via token dialog, land on /siswa/exam, timer & ragu work. The two fixes verified: POST /api/admin/users returns clean object (no _id) and POST /api/packages accepts payload without name (auto-derived as 'mata_pelajaran - Kelas X').",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "CORS: server.py sets allow_origins=['*'] with allow_credentials=False, but login sets httponly cookie with samesite=none secure=true. Frontend must send Bearer token via Authorization header (which it does via localStorage 'garuda_token'); cookie is set but effectively unused cross-origin because allow_credentials=False. Consider tightening: use explicit origins + allow_credentials=True if cookie-based auth is desired.",
+    "server.py is 805 lines in a single file — recommend splitting into routers (auth, packages, exam, reports, admin) for maintainability.",
+    "pengawas_activity does an N+1 fetch (line 525) for each session to recompute answered_count. Could compute answered_count from aggregate/pipeline for scalability.",
+    "manual_grade endpoint doesn't validate earned <= score; a malicious/mistaken guru could set earned > question score which would inflate nilai beyond 100. Add clamp earned = min(max(0, earned), question_score).",
+    "PackageIn accepts persen_literasi + persen_numerasi independently — no validation that they sum to 100. Consider validator.",
+    "exam start returns existing session but only checks user_id — if a siswa's class changed after starting, they can continue on a package for their old class. Minor edge case.",
+    "No rate limiting on /auth/login (brute-force protection absent). Playbook requires 5-fail lockout — not implemented (out of scope for MVP, but flag)."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "95% - all critical flows work; single opt-A visibility test was due to test data omission (no pilihan_a text), not a code bug"},
+  "test_credentials": "admin: sekolahpurbalingga@gmail.com/admin123, guru1/guru123, pengawas1/pengawas123, siswa1..3/siswa123 (kelas 6A)",
+  "seed_data_creation": "Tests create packages named 'Bahasa Indonesia - Kelas 6A' and 'UITest_*' — cleaned up in test_26. Some UITest_ packages from Playwright run may remain.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend fully green (pytest /app/backend/tests/backend_test.py). Frontend Playwright validated login for all 4 roles, guru CRUD flow, siswa exam start + timer + ragu. To fully validate PG option click + review + submit in UI, create a question with pilihan_a/b/c/d values (test data limitation, not app bug). Anti-cheat listeners (tab_switch/blur/copy/paste/right_click/fullscreen_exit) are wired to POST /exam/session/{sid}/violation — backend endpoint validated; frontend event bindings not visually exercised.",
+  "rca of the issue": "N/A — no bugs found in this iteration."
+}
