@@ -545,12 +545,16 @@ async def import_questions(pid: str, file: UploadFile = File(...), user=Depends(
 @api.get("/packages/questions/template")
 async def questions_template():
     df = pd.DataFrame([
-        {"kelompok": "Literasi", "bentuk": "pg", "nomor": 1, "teks": "Contoh soal literasi?",
-         "pilihan_a": "A", "pilihan_b": "B", "pilihan_c": "C", "pilihan_d": "D", "kunci": "A", "score": 1},
+        {"kelompok": "Literasi", "bentuk": "pg", "nomor": 1, "teks": "Contoh soal literasi pilihan ganda?",
+         "pilihan_a": "Pilihan A", "pilihan_b": "Pilihan B", "pilihan_c": "Pilihan C", "pilihan_d": "Pilihan D", "kunci": "A", "score": 1},
         {"kelompok": "Numerasi", "bentuk": "isian", "nomor": 2, "teks": "5 + 3 = ?",
          "pilihan_a": "", "pilihan_b": "", "pilihan_c": "", "pilihan_d": "", "kunci": "8", "score": 1},
-        {"kelompok": "Literasi", "bentuk": "uraian", "nomor": 3, "teks": "Jelaskan tema cerita.",
+        {"kelompok": "Literasi", "bentuk": "uraian", "nomor": 3, "teks": "Jelaskan tema cerita di atas.",
          "pilihan_a": "", "pilihan_b": "", "pilihan_c": "", "pilihan_d": "", "kunci": "", "score": 5},
+        {"kelompok": "Literasi", "bentuk": "benar_salah", "nomor": 4, "teks": "Ibu kota Indonesia adalah Jakarta. (Benar/Salah)",
+         "pilihan_a": "", "pilihan_b": "", "pilihan_c": "", "pilihan_d": "", "kunci": "B", "score": 1},
+        {"kelompok": "Numerasi", "bentuk": "checkbox", "nomor": 5, "teks": "Bilangan berikut yang merupakan bilangan genap adalah: (boleh lebih dari satu)",
+         "pilihan_a": "2", "pilihan_b": "3", "pilihan_c": "4", "pilihan_d": "5", "kunci": "A,C", "score": 2},
     ])
     buf = io.BytesIO(); df.to_excel(buf, index=False); buf.seek(0)
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -857,8 +861,12 @@ async def answers_excel(package_id: str, user=Depends(require_role("guru", "admi
         headers={"Content-Disposition": "attachment; filename=jawaban_siswa.xlsx"})
 
 # ---------- PDF reports ----------
-def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
-    width, _ = A4
+def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float, page_width: float = None):
+    if page_width is None:
+        width, _ = A4
+    else:
+        width = page_width
+    cx = width / 2
     # Logo on the left side, vertically aligned with KOP text block
     logo_url = settings.get("logo_url")
     if logo_url:
@@ -880,12 +888,12 @@ def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
         except Exception as _e:
             logger.warning(f"Logo fetch failed: {_e}")
     c.setFont("Helvetica-Bold", 11)
-    c.drawCentredString(width/2, y_start, settings.get("kop_line1") or "PEMERINTAH KABUPATEN")
-    c.drawCentredString(width/2, y_start - 14, settings.get("kop_line2") or "DINAS PENDIDIKAN")
+    c.drawCentredString(cx, y_start, settings.get("kop_line1") or "PEMERINTAH KABUPATEN")
+    c.drawCentredString(cx, y_start - 14, settings.get("kop_line2") or "DINAS PENDIDIKAN")
     c.setFont("Helvetica-Bold", 13)
-    c.drawCentredString(width/2, y_start - 30, settings.get("school_name") or "NAMA SEKOLAH")
+    c.drawCentredString(cx, y_start - 30, settings.get("school_name") or "NAMA SEKOLAH")
     c.setFont("Helvetica", 9)
-    c.drawCentredString(width/2, y_start - 44, settings.get("school_address") or "Alamat Sekolah")
+    c.drawCentredString(cx, y_start - 44, settings.get("school_address") or "Alamat Sekolah")
     contact_line = ""
     if settings.get("email"): contact_line += f"Email: {settings['email']}"
     if settings.get("website"):
@@ -893,7 +901,7 @@ def _draw_kop(c: canvas.Canvas, settings: dict, y_start: float):
         contact_line += f"Website: {settings['website']}"
     if contact_line:
         c.setFont("Helvetica-Oblique", 8)
-        c.drawCentredString(width/2, y_start - 56, contact_line)
+        c.drawCentredString(cx, y_start - 56, contact_line)
         line_y = y_start - 63
     else:
         line_y = y_start - 52
@@ -1200,9 +1208,13 @@ def _kelas_stats(sessions):
     }
 
 @api.get("/admin/laporan-hasil")
-async def admin_laporan_hasil(kelas_prefix: str, user=Depends(require_role("admin"))):
+async def admin_laporan_hasil(kelas_prefix: str, package_ids: Optional[str] = None, user=Depends(require_role("admin"))):
     # kelas_prefix e.g. "7" → matches kelas starting with "7" (7A, 7B, ...)
-    pkgs = await db.packages.find({"kelas": {"$regex": f"^{kelas_prefix}"}}, {"_id": 0}).to_list(500)
+    query = {"kelas": {"$regex": f"^{kelas_prefix}"}}
+    if package_ids:
+        ids = [x.strip() for x in package_ids.split(",") if x.strip()]
+        if ids: query["id"] = {"$in": ids}
+    pkgs = await db.packages.find(query, {"_id": 0}).to_list(500)
     rows = []
     all_lit, all_num, all_akh = [], [], []
     for p in pkgs:
@@ -1227,9 +1239,13 @@ async def admin_laporan_hasil(kelas_prefix: str, user=Depends(require_role("admi
     }
 
 @api.get("/reports/admin-laporan/{kelas_prefix}")
-async def admin_laporan_pdf(kelas_prefix: str, user=Depends(require_role("admin"))):
+async def admin_laporan_pdf(kelas_prefix: str, package_ids: Optional[str] = None, user=Depends(require_role("admin"))):
     settings = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
-    pkgs = await db.packages.find({"kelas": {"$regex": f"^{kelas_prefix}"}}, {"_id": 0}).to_list(500)
+    query = {"kelas": {"$regex": f"^{kelas_prefix}"}}
+    if package_ids:
+        ids = [x.strip() for x in package_ids.split(",") if x.strip()]
+        if ids: query["id"] = {"$in": ids}
+    pkgs = await db.packages.find(query, {"_id": 0}).to_list(500)
     rows_data = []
     all_lit, all_num, all_akh = [], [], []
     for p in pkgs:
@@ -1244,7 +1260,7 @@ async def admin_laporan_pdf(kelas_prefix: str, user=Depends(require_role("admin"
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=landscape(A4))
     width, height = landscape(A4)
-    _draw_kop(c, settings, height - 2*cm)
+    _draw_kop(c, settings, height - 2*cm, page_width=width)
     y = height - 5*cm
     c.setFont("Helvetica-Bold", 13)
     c.drawCentredString(width/2, y, f"LAPORAN HASIL ASESMEN — KELAS {kelas_prefix}")

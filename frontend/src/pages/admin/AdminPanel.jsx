@@ -11,6 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useSettings } from "@/context/SettingsContext";
+import { Popover, PopoverTrigger, PopoverContent } from "../../components/ui/popover";
+import { Checkbox } from "../../components/ui/checkbox";
 import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon, FileSpreadsheet, Mail, Globe, FileBarChart } from "lucide-react";
 import ImageUpload from "@/components/ImageUpload";
 
@@ -306,14 +308,37 @@ function PackagesTab() {
 function LaporanHasilTab() {
   const [kelas, setKelas] = useState("7");
   const [data, setData] = useState(null);
-  const [selectedPid, setSelectedPid] = useState("all");
+  const [selectedIds, setSelectedIds] = useState([]); // empty = all
+  const [popOpen, setPopOpen] = useState(false);
+
   useEffect(() => { (async () => {
-    try { const r = await api.get(`/admin/laporan-hasil?kelas_prefix=${kelas}`); setData(r.data); setSelectedPid("all"); }
-    catch { toast.error("Gagal memuat laporan"); }
+    try {
+      const q = selectedIds.length > 0 ? `&package_ids=${selectedIds.join(",")}` : "";
+      const r = await api.get(`/admin/laporan-hasil?kelas_prefix=${kelas}${q}`);
+      setData(r.data);
+    } catch { toast.error("Gagal memuat laporan"); }
+  })(); }, [kelas, selectedIds]);
+
+  // Load all packages once per kelas for the checkbox picker
+  const [allPkgs, setAllPkgs] = useState([]);
+  useEffect(() => { (async () => {
+    try {
+      const r = await api.get(`/admin/laporan-hasil?kelas_prefix=${kelas}`);
+      setAllPkgs(r.data.packages || []);
+      setSelectedIds([]); // reset when switching kelas
+    } catch {}
   })(); }, [kelas]);
 
-  const displayed = selectedPid === "all" ? (data?.packages || []) : (data?.packages || []).filter((p) => p.package_id === selectedPid);
+  const displayed = data?.packages || [];
   const fmt = (n) => (n ?? 0).toFixed(2);
+  const toggleId = (id) => setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  const clearAll = () => setSelectedIds([]);
+  const selectAll = () => setSelectedIds(allPkgs.map((p) => p.package_id));
+
+  const pdfHref = `${API}/reports/admin-laporan/${kelas}${selectedIds.length > 0 ? `?package_ids=${selectedIds.join(",")}` : ""}`;
+  const filterLabel = selectedIds.length === 0
+    ? `Semua paket (${allPkgs.length})`
+    : `${selectedIds.length} paket dipilih`;
 
   return (
     <div className="space-y-4">
@@ -328,17 +353,39 @@ function LaporanHasilTab() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
           <Label className="text-xs">Filter Paket:</Label>
-          <Select value={selectedPid} onValueChange={setSelectedPid}>
-            <SelectTrigger className="w-[380px]" data-testid="select-laporan-pkg">
-              <SelectValue placeholder="Semua paket" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Semua paket yang sudah diujikan ({(data?.packages || []).length})</SelectItem>
-              {(data?.packages || []).map((p) => <SelectItem key={p.package_id} value={p.package_id}>{p.name} — {p.kelas}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <Popover open={popOpen} onOpenChange={setPopOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="w-[380px] justify-between" data-testid="select-laporan-pkg">
+                <span className="truncate">{filterLabel}</span>
+                <BookOpen className="w-4 h-4 ml-2 shrink-0 opacity-60" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[380px] p-0" align="start">
+              <div className="flex items-center justify-between px-3 py-2 border-b bg-slate-50">
+                <span className="text-xs font-semibold text-slate-700">Pilih paket untuk dianalisis</span>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="ghost" className="h-6 text-[10px] px-2" onClick={selectAll} data-testid="btn-filter-all">Semua</Button>
+                  <Button size="sm" variant="ghost" className="h-6 text-[10px] px-2" onClick={clearAll} data-testid="btn-filter-clear">Reset</Button>
+                </div>
+              </div>
+              <div className="max-h-[300px] overflow-y-auto py-1">
+                {allPkgs.length === 0 ? (
+                  <div className="px-3 py-6 text-center text-xs text-slate-500">Belum ada paket yang diujikan</div>
+                ) : allPkgs.map((p) => {
+                  const checked = selectedIds.includes(p.package_id);
+                  return (
+                    <label key={p.package_id} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50 cursor-pointer text-sm" data-testid={`chk-pkg-${p.package_id}`}>
+                      <Checkbox checked={checked} onCheckedChange={() => toggleId(p.package_id)} />
+                      <span className="flex-1 truncate">{p.name}</span>
+                      <span className="text-[10px] text-slate-500 shrink-0">{p.kelas}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
-        <a href={`${API}/reports/admin-laporan/${kelas}`} target="_blank" rel="noreferrer" data-testid={`btn-download-laporan-${kelas}`}>
+        <a href={pdfHref} target="_blank" rel="noreferrer" data-testid={`btn-download-laporan-${kelas}`}>
           <Button style={{ background: "#8B1538" }} className="text-white">
             <Download className="w-4 h-4 mr-1.5" /> Download Laporan PDF (Kelas {kelas})
           </Button>
