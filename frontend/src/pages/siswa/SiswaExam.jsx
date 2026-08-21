@@ -57,22 +57,57 @@ export default function SiswaExam() {
     // eslint-disable-next-line
   }, [session, submitted]);
 
-  // Autosave every 3 minutes
+  // Autosave every 120 seconds
   useEffect(() => {
     if (submitted) return;
     const iv = setInterval(async () => {
-      try { await api.post(`/exam/session/${sid}/save`, { answers: answersRef.current }); toast.success("Jawaban tersimpan otomatis", { duration: 2000 }); } catch {}
-    }, 180000);
+      try { await api.post(`/exam/session/${sid}/save`, { answers: answersRef.current }); toast.success("Jawaban tersimpan otomatis (120 detik)", { duration: 2000 }); } catch {}
+    }, 120000);
     return () => clearInterval(iv);
   }, [sid, submitted]);
 
-  // Anti-cheat
+  // Poll session status (detect pengawas pause/resume) every 8 seconds
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (submitted) return;
+    const check = async () => {
+      try {
+        const r = await api.get(`/exam/session/${sid}`);
+        setPaused(!!r.data.paused);
+        if (r.data.submitted && !submittedRef.current) {
+          submittedRef.current = true; setSubmitted(true); setResult(r.data);
+        }
+      } catch {}
+    };
+    check();
+    const iv = setInterval(check, 8000);
+    return () => clearInterval(iv);
+  }, [sid, submitted]);
+
+  // Anti-cheat with audio beep
+  const beep = useCallback(() => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square"; osc.frequency.value = 880;
+      gain.gain.value = 0.25;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start();
+      // 2 quick beeps: 150ms on, 100ms off, 150ms on
+      setTimeout(() => { osc.frequency.value = 660; }, 150);
+      setTimeout(() => { osc.stop(); ctx.close(); }, 500);
+    } catch {}
+  }, []);
   useEffect(() => {
     if (submitted) return;
     const violate = (kind, detail = "") => {
       api.post(`/exam/session/${sid}/violation`, { session_id: sid, kind, detail }).catch(()=>{});
       setViolationCount((c) => c + 1);
       setViolationAlert({ kind, detail, at: new Date().toISOString() });
+      beep();
     };
     const onVis = () => { if (document.hidden) violate("tab_switch", "user hid the tab"); };
     const onBlur = () => violate("blur", "window lost focus");
@@ -179,7 +214,7 @@ export default function SiswaExam() {
               <div className="flex items-center gap-2 mb-4">
                 <Badge>No {cur.nomor}</Badge>
                 <Badge variant="outline">{cur.kelompok}</Badge>
-                <Badge variant="secondary">{cur.bentuk === "pg" ? "Pilihan Ganda" : cur.bentuk === "isian" ? "Isian Singkat" : "Uraian"}</Badge>
+                <Badge variant="secondary">{cur.bentuk === "pg" ? "Pilihan Ganda" : cur.bentuk === "isian" ? "Isian Singkat" : cur.bentuk === "uraian" ? "Uraian" : cur.bentuk === "benar_salah" ? "Benar/Salah" : cur.bentuk === "checkbox" ? "Checkbox" : cur.bentuk}</Badge>
                 {answers[cur.id]?.ragu && <Badge className="bg-amber-500">Ragu-ragu</Badge>}
               </div>
               <div className="prose max-w-none mb-4 text-slate-800 whitespace-pre-wrap">{cur.teks}</div>
@@ -197,6 +232,47 @@ export default function SiswaExam() {
                         className={`w-full text-left p-3 rounded-md border-2 transition-colors flex items-start gap-3 ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
                         <span className="inline-flex items-center justify-center w-7 h-7 rounded-full border-2 font-bold text-sm shrink-0"
                               style={{ borderColor: selected ? "#0A2540" : "#cbd5e1", background: selected ? "#0A2540" : "white", color: selected ? "white" : "#334155" }}>{letter}</span>
+                        <div className="flex-1 space-y-2">
+                          {text && <div>{text}</div>}
+                          {img && <img src={img} alt={`pilihan-${letter}`} className="max-h-40 rounded border border-slate-200 bg-white" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {cur.bentuk === "benar_salah" && (
+                <div className="grid grid-cols-2 gap-3">
+                  {[{k:"B",label:"BENAR",color:"#059669"},{k:"S",label:"SALAH",color:"#DC2626"}].map(({k,label,color}) => {
+                    const selected = answers[cur.id]?.jawaban === k;
+                    return (
+                      <button key={k} onClick={() => setAns(cur.id, k)} data-testid={`opt-${k}`}
+                        className={`p-6 rounded-md border-2 font-bold text-lg transition-all ${selected ? "text-white" : "hover:border-slate-400"}`}
+                        style={{ borderColor: selected ? color : "#cbd5e1", background: selected ? color : "white" }}>
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {cur.bentuk === "checkbox" && (
+                <div className="space-y-2">
+                  <div className="text-xs text-slate-500 mb-2 italic">Pilih semua jawaban yang benar (bisa lebih dari satu)</div>
+                  {["A","B","C","D"].map((letter) => {
+                    const text = cur[`pilihan_${letter.toLowerCase()}`];
+                    const img = cur[`pilihan_${letter.toLowerCase()}_image`];
+                    if (!text && !img) return null;
+                    const arr = (answers[cur.id]?.jawaban || "").split(",").filter(Boolean);
+                    const selected = arr.includes(letter);
+                    const toggle = () => {
+                      const next = selected ? arr.filter((x) => x !== letter) : [...arr, letter];
+                      setAns(cur.id, next.sort().join(","));
+                    };
+                    return (
+                      <button key={letter} onClick={toggle} data-testid={`opt-cb-${letter}`}
+                        className={`w-full text-left p-3 rounded-md border-2 transition-colors flex items-start gap-3 ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded border-2 font-bold text-xs shrink-0"
+                              style={{ borderColor: selected ? "#0A2540" : "#cbd5e1", background: selected ? "#0A2540" : "white", color: selected ? "white" : "#334155" }}>{selected ? "✓" : letter}</span>
                         <div className="flex-1 space-y-2">
                           {text && <div>{text}</div>}
                           {img && <img src={img} alt={`pilihan-${letter}`} className="max-h-40 rounded border border-slate-200 bg-white" />}
@@ -292,6 +368,20 @@ export default function SiswaExam() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Paused overlay - blocks all interaction when pengawas pauses */}
+      {paused && (
+        <div className="fixed inset-0 z-[100] bg-slate-900/85 backdrop-blur-sm flex items-center justify-center p-6" data-testid="paused-overlay">
+          <div className="max-w-md w-full bg-white rounded-lg shadow-2xl p-8 text-center border-4" style={{ borderColor: "#F59E0B" }}>
+            <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4" style={{ background: "#FEF3C7" }}>
+              <Clock className="w-9 h-9" style={{ color: "#B45309" }} />
+            </div>
+            <h2 className="font-display text-2xl font-extrabold mb-2" style={{ color: "#B45309" }}>Ujian Dihentikan Sementara</h2>
+            <p className="text-slate-700 text-sm">Pengawas kelas telah menghentikan asesmen ini sementara. Silakan tunggu sampai pengawas melanjutkan sesi.</p>
+            <div className="mt-4 text-xs text-slate-500">Timer & autosave dinonaktifkan sampai sesi dilanjutkan.</div>
+          </div>
+        </div>
+      )}
 
       {/* Cheating warning modal — big, centered */}
       <Dialog open={!!violationAlert} onOpenChange={(o) => { if (!o) setViolationAlert(null); }}>

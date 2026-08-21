@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3, ImagePlus } from "lucide-react";
+import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3, ImagePlus, Clock3, Send } from "lucide-react";
 import ImageUpload from "@/components/ImageUpload";
 
 export default function GuruPanel() {
@@ -40,11 +40,19 @@ function PackagesTabView() {
   const [selectedId, setSelectedId] = useState("");
   const selected = pkgs.find((p) => p.id === selectedId) || null;
   const [creating, setCreating] = useState(false);
+  const [mapelList, setMapelList] = useState([]);
+  const [guruList, setGuruList] = useState([]);
+  const [sendingPid, setSendingPid] = useState("");
+  const [sendTarget, setSendTarget] = useState("");
   const emptyForm = { name: "", mata_pelajaran: "", kelas: "", durasi_menit: 60, persen_literasi: 50, persen_numerasi: 50, status: "nonaktif" };
   const [form, setForm] = useState(emptyForm);
 
   const loadPkgs = async () => setPkgs((await api.get("/packages")).data);
-  useEffect(() => { loadPkgs(); }, []);
+  useEffect(() => { (async () => {
+    loadPkgs();
+    try { setMapelList((await api.get("/mata-pelajaran")).data); } catch {}
+    try { setGuruList((await api.get("/guru/list")).data); } catch {}
+  })(); }, []);
 
   const createPkg = async (e) => {
     e.preventDefault();
@@ -64,32 +72,59 @@ function PackagesTabView() {
     const fd = new FormData(); fd.append("kelas", kelas);
     await api.post(`/packages/${id}/duplicate`, fd); toast.success("Terduplikat"); loadPkgs();
   };
+  const renamePkg = async (id, currentName) => {
+    const nm = window.prompt("Nama paket baru:", currentName || "");
+    if (!nm || !nm.trim()) return;
+    const fd = new FormData(); fd.append("name", nm.trim());
+    try { await api.patch(`/packages/${id}/rename`, fd); toast.success("Nama paket diperbarui"); await loadPkgs(); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Gagal rename"); }
+  };
+  const openSend = (pid) => { setSendingPid(pid); setSendTarget(""); };
+  const sendPkg = async () => {
+    if (!sendTarget) { toast.error("Pilih guru tujuan"); return; }
+    const fd = new FormData(); fd.append("target_guru_id", sendTarget);
+    try { const r = await api.post(`/packages/${sendingPid}/transfer`, fd); toast.success(`Paket dikirim ke ${r.data.target}`); setSendingPid(""); loadPkgs(); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Gagal kirim"); }
+  };
+
+  if (selected) {
+    return (
+      <div className="space-y-4">
+        <Button size="sm" variant="ghost" onClick={() => setSelectedId("")} data-testid="btn-back-packages">← Kembali ke daftar paket</Button>
+        <PackageDetail pkg={selected}
+          onDelete={() => delPkg(selected.id)}
+          onStatus={(s)=>setStatus(selected.id, s)}
+          onDuplicate={()=>duplicate(selected.id)}
+          onRename={() => renamePkg(selected.id, selected.name)} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 flex-wrap">
-        <Select value={selectedId} onValueChange={setSelectedId}>
-          <SelectTrigger className="w-[440px]" data-testid="select-pkg-manage"><SelectValue placeholder="Pilih paket soal untuk dikelola" /></SelectTrigger>
-          <SelectContent>
-            {pkgs.length === 0 && <div className="p-3 text-xs text-slate-500">Belum ada paket. Klik "Buat Paket Baru".</div>}
-            {pkgs.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                <span className="flex items-center gap-2">
-                  <span>{p.name}</span>
-                  <span className="text-xs text-slate-500">— {p.mata_pelajaran} · Kelas {p.kelas}</span>
-                  <span className={`text-[9px] px-1.5 rounded ${p.status === "aktif" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{p.status}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="font-display text-lg font-bold text-slate-800">Daftar Paket Soal ({pkgs.length})</h2>
+          <p className="text-xs text-slate-500">Klik kartu untuk mengelola soal di dalam paket</p>
+        </div>
         <Dialog open={creating} onOpenChange={setCreating}>
           <DialogTrigger asChild><Button size="sm" data-testid="btn-create-package"><Plus className="w-4 h-4 mr-1" /> Buat Paket Baru</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>Buat Paket Soal</DialogTitle></DialogHeader>
             <form onSubmit={createPkg} className="space-y-3">
               <div><Label>Nama Paket</Label><Input data-testid="input-pkg-name" value={form.name} onChange={(e)=>setForm({...form, name: e.target.value})} required /></div>
-              <div><Label>Mata Pelajaran</Label><Input value={form.mata_pelajaran} onChange={(e)=>setForm({...form, mata_pelajaran: e.target.value})} required /></div>
+              <div><Label>Mata Pelajaran</Label>
+                {mapelList.length > 0 ? (
+                  <Select value={form.mata_pelajaran} onValueChange={(v)=>setForm({...form, mata_pelajaran: v})}>
+                    <SelectTrigger data-testid="select-mapel"><SelectValue placeholder="Pilih mata pelajaran" /></SelectTrigger>
+                    <SelectContent>
+                      {mapelList.map((m) => <SelectItem key={m.id} value={m.name}>{m.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input value={form.mata_pelajaran} onChange={(e)=>setForm({...form, mata_pelajaran: e.target.value})} placeholder="Belum ada mata pelajaran di admin, ketik manual" required />
+                )}
+              </div>
               <div><Label>Kelas</Label><Input value={form.kelas} onChange={(e)=>setForm({...form, kelas: e.target.value})} placeholder="7A" required /></div>
               <div className="grid grid-cols-3 gap-2">
                 <div><Label>Durasi (menit)</Label><Input type="number" value={form.durasi_menit} onChange={(e)=>setForm({...form, durasi_menit: parseInt(e.target.value)||60})} /></div>
@@ -106,21 +141,79 @@ function PackagesTabView() {
         </Dialog>
       </div>
 
-      {!selected ? (
-        <Card><CardContent className="py-16 text-center text-slate-500">Pilih paket soal di dropdown di atas untuk mengelola soal</CardContent></Card>
+      {pkgs.length === 0 ? (
+        <Card><CardContent className="py-16 text-center text-slate-500">Belum ada paket soal. Klik "Buat Paket Baru" untuk mulai.</CardContent></Card>
       ) : (
-        <PackageDetail pkg={selected} onDelete={() => delPkg(selected.id)} onStatus={(s)=>setStatus(selected.id, s)} onDuplicate={()=>duplicate(selected.id)} />
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" data-testid="pkg-card-grid">
+          {pkgs.map((p) => (
+            <div key={p.id} className="group relative rounded-lg border-2 border-slate-200 hover:border-slate-900 hover:shadow-lg transition-all cursor-pointer bg-white overflow-hidden"
+                 onClick={() => setSelectedId(p.id)} data-testid={`pkg-card-${p.id}`}>
+              <div className="h-1.5" style={{ background: p.status === "aktif" ? "#059669" : "#94A3B8" }} />
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div className="w-10 h-10 rounded-md flex items-center justify-center text-white shrink-0" style={{ background: "#0A2540" }}>
+                    <Package className="w-5 h-5" />
+                  </div>
+                  <div className="flex gap-1">
+                    <Badge variant={p.status === "aktif" ? "default" : "secondary"} className="text-[10px]">{p.status}</Badge>
+                    <Badge variant="outline" className="text-[10px]">{p.kelas}</Badge>
+                  </div>
+                </div>
+                <div className="font-display font-bold text-slate-900 text-sm mb-1 line-clamp-2 min-h-[2.5rem]" title={p.name}>{p.name}</div>
+                <div className="text-xs text-slate-500 mb-3">{p.mata_pelajaran}</div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 mb-3">
+                  <span className="flex items-center gap-1"><Clock3 className="w-3 h-3" /> {p.durasi_menit}m</span>
+                  <span>·</span>
+                  <span>Token <span className="font-mono font-bold text-slate-800">{p.token}</span></span>
+                </div>
+                <div className="flex gap-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                  {p.status === "aktif"
+                    ? <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => setStatus(p.id, "nonaktif")} data-testid={`btn-card-deactivate-${p.id}`}>Nonaktifkan</Button>
+                    : <Button size="sm" className="h-7 text-[11px]" onClick={() => setStatus(p.id, "aktif")} data-testid={`btn-card-activate-${p.id}`}>Aktifkan</Button>}
+                  <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => renamePkg(p.id, p.name)} data-testid={`btn-card-rename-${p.id}`}><Edit className="w-3 h-3 mr-1" /> Rename</Button>
+                  <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => duplicate(p.id)} data-testid={`btn-card-duplicate-${p.id}`}><Copy className="w-3 h-3 mr-1" /> Duplikat</Button>
+                  <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => openSend(p.id)} data-testid={`btn-card-send-${p.id}`}><Send className="w-3 h-3 mr-1" /> Kirim</Button>
+                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => delPkg(p.id)}><Trash2 className="w-3.5 h-3.5" /></Button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
+
+      {/* Kirim Paket Dialog */}
+      <Dialog open={!!sendingPid} onOpenChange={(o) => { if (!o) setSendingPid(""); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Kirim Paket ke Guru Lain</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-500">Paket beserta semua soal akan dipindahkan kepemilikannya ke guru yang dipilih.</p>
+          <div className="space-y-2">
+            <Label>Guru Tujuan</Label>
+            <Select value={sendTarget} onValueChange={setSendTarget}>
+              <SelectTrigger data-testid="select-target-guru"><SelectValue placeholder="Pilih guru tujuan" /></SelectTrigger>
+              <SelectContent>
+                {guruList.map((g) => <SelectItem key={g.id} value={g.id}>{g.name} <span className="text-xs text-slate-500">({g.username})</span></SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex gap-2 mt-3">
+            <Button variant="outline" className="flex-1" onClick={() => setSendingPid("")}>Batal</Button>
+            <Button className="flex-1" onClick={sendPkg} data-testid="btn-confirm-send"><Send className="w-4 h-4 mr-1" /> Kirim</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-function PackageDetail({ pkg, onDelete, onStatus, onDuplicate }) {
+function PackageDetail({ pkg, onDelete, onStatus, onDuplicate, onRename }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
-          <h2 className="font-display text-xl font-bold">{pkg.name}</h2>
+          <h2 className="font-display text-xl font-bold flex items-center gap-2">
+            {pkg.name}
+            <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={onRename} data-testid="btn-detail-rename" title="Rename paket"><Edit className="w-3.5 h-3.5" /></Button>
+          </h2>
           <p className="text-sm text-slate-500">{pkg.mata_pelajaran} · Kelas {pkg.kelas} · {pkg.durasi_menit} menit · Token <span className="font-mono font-bold">{pkg.token}</span></p>
         </div>
         <div className="flex gap-2">
@@ -196,23 +289,30 @@ function QuestionsTab({ pkg }) {
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <Badge variant="outline" className="text-[10px]">{q.kelompok}</Badge>
                       <Badge variant="secondary" className="text-[10px]">
-                        {q.bentuk === "pg" ? "Pilihan Ganda" : q.bentuk === "isian" ? "Isian Singkat" : "Uraian"}
+                        {q.bentuk === "pg" ? "Pilihan Ganda" : q.bentuk === "isian" ? "Isian Singkat" : q.bentuk === "uraian" ? "Uraian" : q.bentuk === "benar_salah" ? "Benar/Salah" : q.bentuk === "checkbox" ? "Checkbox" : q.bentuk}
                       </Badge>
                       <span className="text-[11px] text-slate-500">Skor: <span className="font-semibold text-slate-700">{q.score}</span></span>
                       {q.kunci && <span className="text-[11px] text-slate-500">Kunci: <span className="font-mono font-bold text-emerald-700">{q.kunci}</span></span>}
                     </div>
                     <div className="text-sm text-slate-800 whitespace-pre-wrap mb-2">{q.teks}</div>
+                    {q.image_url && (
+                      <img src={q.image_url} alt="soal" className="max-h-40 rounded-md border border-slate-200 bg-slate-50 mb-2" />
+                    )}
                     {q.bentuk === "pg" && (
                       <div className="grid sm:grid-cols-2 gap-1.5 mt-2">
                         {["A", "B", "C", "D"].map((letter) => {
                           const text = q[`pilihan_${letter.toLowerCase()}`];
-                          if (!text) return null;
+                          const img = q[`pilihan_${letter.toLowerCase()}_image`];
+                          if (!text && !img) return null;
                           const isKey = String(q.kunci).toUpperCase() === letter;
                           return (
                             <div key={letter} className={`flex items-start gap-2 p-2 rounded text-sm ${isKey ? "bg-emerald-50 border border-emerald-300" : "bg-slate-50 border border-slate-200"}`}>
                               <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs shrink-0 ${isKey ? "bg-emerald-600 text-white" : "bg-white border border-slate-300 text-slate-700"}`}>{letter}</span>
-                              <span className="text-slate-800">{text}</span>
-                              {isKey && <span className="ml-auto text-[10px] font-bold text-emerald-700">✓ KUNCI</span>}
+                              <div className="flex-1 space-y-1">
+                                {text && <div className="text-slate-800">{text}</div>}
+                                {img && <img src={img} alt={`pilihan-${letter}`} className="max-h-24 rounded border border-slate-200 bg-white" />}
+                              </div>
+                              {isKey && <span className="ml-auto text-[10px] font-bold text-emerald-700 shrink-0">✓ KUNCI</span>}
                             </div>
                           );
                         })}
@@ -230,48 +330,69 @@ function QuestionsTab({ pkg }) {
         )}
 
         <Dialog open={openForm} onOpenChange={setOpenForm}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
             <DialogHeader><DialogTitle>{editing ? "Edit Soal" : "Tambah Soal Baru"}</DialogTitle></DialogHeader>
-            <form onSubmit={save} className="space-y-3">
-              <div className="grid grid-cols-3 gap-2">
-                <div><Label>Nomor</Label><Input type="number" value={form.nomor} onChange={(e)=>setForm({...form, nomor: parseInt(e.target.value)||1})} /></div>
-                <div><Label>Kelompok</Label>
-                  <Select value={form.kelompok} onValueChange={(v)=>setForm({...form, kelompok: v})}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="Literasi">Literasi</SelectItem><SelectItem value="Numerasi">Numerasi</SelectItem></SelectContent>
-                  </Select>
+            <form onSubmit={save} className="grid md:grid-cols-2 gap-6">
+              {/* LEFT COLUMN: metadata + question text + image */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  <div><Label>Nomor</Label><Input type="number" value={form.nomor} onChange={(e)=>setForm({...form, nomor: parseInt(e.target.value)||1})} /></div>
+                  <div><Label>Kelompok</Label>
+                    <Select value={form.kelompok} onValueChange={(v)=>setForm({...form, kelompok: v})}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="Literasi">Literasi</SelectItem><SelectItem value="Numerasi">Numerasi</SelectItem></SelectContent>
+                    </Select>
+                  </div>
+                  <div><Label>Bentuk</Label>
+                    <Select value={form.bentuk} onValueChange={(v)=>setForm({...form, bentuk: v})}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="pg">Pilihan Ganda</SelectItem><SelectItem value="isian">Isian Singkat</SelectItem><SelectItem value="uraian">Uraian</SelectItem><SelectItem value="benar_salah">Benar / Salah</SelectItem><SelectItem value="checkbox">Checkbox (Pilih Banyak)</SelectItem></SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <div><Label>Bentuk</Label>
-                  <Select value={form.bentuk} onValueChange={(v)=>setForm({...form, bentuk: v})}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="pg">Pilihan Ganda</SelectItem><SelectItem value="isian">Isian Singkat</SelectItem><SelectItem value="uraian">Uraian</SelectItem></SelectContent>
-                  </Select>
+                <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={6} required /></div>
+                <div>
+                  <Label className="flex items-center gap-1 text-xs"><ImagePlus className="w-3.5 h-3.5" /> Gambar Soal (opsional)</Label>
+                  <ImageUpload value={form.image_url || ""} onChange={(v) => setForm({...form, image_url: v})} testid="upload-soal-img" previewHeight="h-40" compact />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><Label>Kunci Jawaban</Label><Input value={form.kunci} onChange={(e)=>setForm({...form, kunci: e.target.value})} placeholder={form.bentuk==="pg"?"A/B/C/D":"jawaban"} /></div>
+                  <div><Label>Skor</Label><Input type="number" step="0.5" value={form.score} onChange={(e)=>setForm({...form, score: parseFloat(e.target.value)||1})} /></div>
                 </div>
               </div>
-              <div><Label>Teks Soal</Label><Textarea data-testid="input-q-text" value={form.teks} onChange={(e)=>setForm({...form, teks: e.target.value})} rows={3} required /></div>
-              <div>
-                <Label className="flex items-center gap-1 text-xs"><ImagePlus className="w-3.5 h-3.5" /> Gambar Soal (opsional)</Label>
-                <ImageUpload value={form.image_url || ""} onChange={(v) => setForm({...form, image_url: v})} testid="upload-soal-img" previewHeight="h-32" compact />
-              </div>
-              {form.bentuk === "pg" && (
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wide text-slate-500">Pilihan Jawaban</Label>
-                  {["a", "b", "c", "d"].map((L) => (
-                    <div key={L} className="p-2 rounded border border-slate-200 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs bg-slate-100">{L.toUpperCase()}</span>
-                        <Input placeholder={`Teks pilihan ${L.toUpperCase()}`} value={form[`pilihan_${L}`]} onChange={(e)=>setForm({...form, [`pilihan_${L}`]: e.target.value})} className="flex-1" />
+
+              {/* RIGHT COLUMN: pilihan jawaban + image per pilihan */}
+              <div className="space-y-2">
+                {(form.bentuk === "pg" || form.bentuk === "checkbox") ? (
+                  <>
+                    <Label className="text-xs uppercase tracking-wide text-slate-500">
+                      {form.bentuk === "checkbox" ? "Pilihan Jawaban (Kunci bisa lebih dari satu, pisah dengan koma. Contoh: A,C)" : "Pilihan Jawaban"}
+                    </Label>
+                    {["a", "b", "c", "d"].map((L) => (
+                      <div key={L} className="p-2 rounded border border-slate-200 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs bg-slate-100">{L.toUpperCase()}</span>
+                          <Input placeholder={`Teks pilihan ${L.toUpperCase()}`} value={form[`pilihan_${L}`]} onChange={(e)=>setForm({...form, [`pilihan_${L}`]: e.target.value})} className="flex-1" />
+                        </div>
+                        <ImageUpload value={form[`pilihan_${L}_image`] || ""} onChange={(v) => setForm({...form, [`pilihan_${L}_image`]: v})} testid={`upload-pil-${L}`} previewHeight="h-20" compact />
                       </div>
-                      <ImageUpload value={form[`pilihan_${L}_image`] || ""} onChange={(v) => setForm({...form, [`pilihan_${L}_image`]: v})} testid={`upload-pil-${L}`} previewHeight="h-16" compact />
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <div><Label>Kunci Jawaban</Label><Input value={form.kunci} onChange={(e)=>setForm({...form, kunci: e.target.value})} placeholder={form.bentuk==="pg"?"A/B/C/D":"jawaban"} /></div>
-                <div><Label>Skor</Label><Input type="number" step="0.5" value={form.score} onChange={(e)=>setForm({...form, score: parseFloat(e.target.value)||1})} /></div>
+                    ))}
+                  </>
+                ) : form.bentuk === "benar_salah" ? (
+                  <div className="p-4 rounded border border-dashed border-slate-300 space-y-2">
+                    <Label className="text-xs uppercase tracking-wide text-slate-500">Bentuk Benar/Salah</Label>
+                    <p className="text-sm text-slate-600">Siswa akan diberi 2 tombol besar: <b className="text-emerald-700">BENAR</b> dan <b className="text-red-600">SALAH</b>.</p>
+                    <p className="text-xs text-slate-500">Isi <b>Kunci Jawaban</b> di kolom kiri dengan <code className="bg-slate-100 px-1 rounded">B</code> (untuk Benar) atau <code className="bg-slate-100 px-1 rounded">S</code> (untuk Salah).</p>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded border border-dashed border-slate-300 text-center text-slate-500 text-sm">
+                    Bentuk "{form.bentuk === "isian" ? "Isian Singkat" : "Uraian"}" tidak menggunakan pilihan A/B/C/D.
+                    <br />Cukup isi <b>Kunci Jawaban</b> di kolom kiri sebagai pedoman koreksi.
+                  </div>
+                )}
               </div>
-              <div className="flex gap-2">
+
+              <div className="md:col-span-2 flex gap-2 border-t pt-4">
                 <Button type="submit" className="flex-1" data-testid="btn-save-question">{editing ? "Perbarui" : "Tambah"}</Button>
                 <Button type="button" variant="outline" onClick={() => setOpenForm(false)}>Batal</Button>
               </div>

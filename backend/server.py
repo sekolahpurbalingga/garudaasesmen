@@ -99,6 +99,7 @@ class UserCreate(BaseModel):
     name: str
     role: str  # admin | guru | pengawas | siswa
     kelas: Optional[str] = None
+    nip: Optional[str] = None
 
 class SettingsIn(BaseModel):
     app_name: Optional[str] = None
@@ -126,10 +127,15 @@ class QuestionIn(BaseModel):
     bentuk: str    # pg | isian | uraian
     nomor: int
     teks: str
+    image_url: Optional[str] = ""
     pilihan_a: Optional[str] = ""
+    pilihan_a_image: Optional[str] = ""
     pilihan_b: Optional[str] = ""
+    pilihan_b_image: Optional[str] = ""
     pilihan_c: Optional[str] = ""
+    pilihan_c_image: Optional[str] = ""
     pilihan_d: Optional[str] = ""
+    pilihan_d_image: Optional[str] = ""
     kunci: Optional[str] = ""
     score: float = 1.0
 
@@ -302,6 +308,7 @@ async def create_user(body: UserCreate, user=Depends(require_role("admin"))):
         "name": body.name,
         "role": body.role,
         "kelas": body.kelas,
+        "nip": body.nip,
         "created_at": now_iso(),
     }
     await db.users.insert_one(doc)
@@ -339,6 +346,7 @@ async def import_users(file: UploadFile = File(...), user=Depends(require_role("
             "name": str(row["name"]),
             "role": str(row["role"]).lower().strip(),
             "kelas": str(row["kelas"]) if "kelas" in df.columns and pd.notna(row.get("kelas")) else None,
+            "nip": str(row["nip"]) if "nip" in df.columns and pd.notna(row.get("nip")) else None,
             "created_at": now_iso(),
         }
         await db.users.insert_one(doc); created += 1
@@ -348,7 +356,8 @@ async def import_users(file: UploadFile = File(...), user=Depends(require_role("
 async def export_users(user=Depends(require_role("admin"))):
     users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(5000)
     rows = [{"Username": u.get("username"), "Nama": u.get("name"), "Peran": u.get("role"),
-             "Kelas": u.get("kelas") or "", "Dibuat": u.get("created_at", "")[:10]} for u in users]
+             "Kelas": u.get("kelas") or "", "NIP": u.get("nip") or "",
+             "Dibuat": u.get("created_at", "")[:10]} for u in users]
     df = pd.DataFrame(rows)
     buf = io.BytesIO(); df.to_excel(buf, index=False); buf.seek(0)
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -357,12 +366,33 @@ async def export_users(user=Depends(require_role("admin"))):
 @api.get("/admin/users/template")
 async def users_template():
     df = pd.DataFrame([
-        {"username": "guru2", "password": "pass123", "name": "Contoh Guru", "role": "guru", "kelas": ""},
-        {"username": "siswa2", "password": "pass123", "name": "Contoh Siswa", "role": "siswa", "kelas": "6A"},
+        {"username": "guru2", "password": "pass123", "name": "Contoh Guru", "role": "guru", "kelas": "", "nip": "197901012005011002"},
+        {"username": "siswa2", "password": "pass123", "name": "Contoh Siswa", "role": "siswa", "kelas": "7A", "nip": ""},
     ])
     buf = io.BytesIO(); df.to_excel(buf, index=False); buf.seek(0)
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=template_pengguna.xlsx"})
+
+# ---------- Mata Pelajaran ----------
+@api.get("/mata-pelajaran")
+async def list_mapel(user=Depends(get_current_user)):
+    items = await db.mata_pelajaran.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+    return items
+
+@api.post("/admin/mata-pelajaran")
+async def create_mapel(name: str = Form(...), user=Depends(require_role("admin"))):
+    name = name.strip()
+    if not name: raise HTTPException(400, "Nama tidak boleh kosong")
+    if await db.mata_pelajaran.find_one({"name": name}):
+        raise HTTPException(400, "Mata pelajaran sudah ada")
+    doc = {"id": str(uuid.uuid4()), "name": name, "created_at": now_iso()}
+    await db.mata_pelajaran.insert_one(doc); doc.pop("_id", None); return doc
+
+@api.delete("/admin/mata-pelajaran/{mid}")
+async def delete_mapel(mid: str, user=Depends(require_role("admin"))):
+    r = await db.mata_pelajaran.delete_one({"id": mid})
+    if r.deleted_count == 0: raise HTTPException(404, "Tidak ditemukan")
+    return {"ok": True}
 
 # ---------- Packages (shared admin/guru) ----------
 @api.get("/packages")
@@ -396,6 +426,13 @@ async def update_package(pid: str, body: PackageIn, user=Depends(require_role("g
     await db.packages.update_one({"id": pid}, {"$set": body.model_dump()})
     p = await db.packages.find_one({"id": pid}, {"_id": 0}); return p
 
+@api.patch("/packages/{pid}/rename")
+async def rename_package(pid: str, name: str = Form(...), user=Depends(require_role("guru", "admin"))):
+    if not name.strip():
+        raise HTTPException(400, "Nama tidak boleh kosong")
+    await db.packages.update_one({"id": pid}, {"$set": {"name": name.strip()}})
+    p = await db.packages.find_one({"id": pid}, {"_id": 0}); return p
+
 @api.patch("/packages/{pid}/status")
 async def set_status(pid: str, status: str = Form(...), user=Depends(require_role("admin", "guru"))):
     if status not in ("aktif", "nonaktif"):
@@ -425,6 +462,22 @@ async def duplicate_package(pid: str, kelas: str = Form(...), user=Depends(requi
         q["id"] = str(uuid.uuid4()); q["package_id"] = new_id
         await db.questions.insert_one(q)
     new_p.pop("_id", None); return new_p
+
+@api.post("/packages/{pid}/transfer")
+async def transfer_package(pid: str, target_guru_id: str = Form(...), user=Depends(require_role("guru", "admin"))):
+    target = await db.users.find_one({"id": target_guru_id, "role": "guru"}, {"_id": 0, "password_hash": 0})
+    if not target: raise HTTPException(404, "Guru tujuan tidak ditemukan")
+    p = await db.packages.find_one({"id": pid}, {"_id": 0})
+    if not p: raise HTTPException(404, "Paket tidak ditemukan")
+    await db.packages.update_one({"id": pid}, {"$set": {
+        "created_by": target["id"], "created_by_name": target["name"], "transferred_at": now_iso(),
+    }})
+    return {"ok": True, "target": target["name"]}
+
+@api.get("/guru/list")
+async def guru_list(user=Depends(require_role("guru", "admin"))):
+    gs = await db.users.find({"role": "guru"}, {"_id": 0, "password_hash": 0}).to_list(500)
+    return [{"id": g["id"], "name": g["name"], "username": g["username"]} for g in gs]
 
 @api.get("/packages/{pid}/token")
 async def get_token(pid: str, user=Depends(get_current_user)):
@@ -545,6 +598,7 @@ async def save_answers(sid: str, body: dict, user=Depends(require_role("siswa"))
     s = await db.exam_sessions.find_one({"id": sid})
     if not s or s["user_id"] != user["id"]: raise HTTPException(403, "Bukan sesi Anda")
     if s.get("submitted"): raise HTTPException(400, "Sudah dikirim")
+    if s.get("paused"): raise HTTPException(423, "Ujian dihentikan sementara oleh pengawas")
     answers = body.get("answers", {})
     await db.exam_sessions.update_one({"id": sid}, {"$set": {"answers": answers, "last_activity": now_iso()}})
     return {"ok": True, "saved_at": now_iso()}
@@ -574,6 +628,14 @@ def _auto_grade(questions: List[dict], answers: dict):
         manual = False
         if q["bentuk"] == "pg":
             if ans and ans.upper() == str(q.get("kunci", "")).upper():
+                earned = score
+        elif q["bentuk"] == "benar_salah":
+            if ans and ans.upper().strip() == str(q.get("kunci", "")).upper().strip():
+                earned = score
+        elif q["bentuk"] == "checkbox":
+            def _norm(s):
+                return sorted([x.strip().upper() for x in str(s or "").replace(";", ",").split(",") if x.strip()])
+            if ans and _norm(ans) == _norm(q.get("kunci", "")):
                 earned = score
         elif q["bentuk"] == "isian":
             if ans and ans.lower().strip() == str(q.get("kunci", "")).lower().strip():
@@ -633,6 +695,24 @@ async def pengawas_activity(package_id: str, user=Depends(require_role("pengawas
 @api.post("/pengawas/clear-violations")
 async def clear_viol(package_id: str = Form(...), user=Depends(require_role("pengawas", "admin"))):
     await db.exam_sessions.update_many({"package_id": package_id}, {"$set": {"violations": []}})
+    return {"ok": True}
+
+@api.post("/pengawas/session/{sid}/pause")
+async def pause_session(sid: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    r = await db.exam_sessions.update_one({"id": sid}, {"$set": {"paused": True, "paused_at": now_iso()}})
+    if r.matched_count == 0: raise HTTPException(404, "Sesi tidak ditemukan")
+    return {"ok": True}
+
+@api.post("/pengawas/session/{sid}/resume")
+async def resume_session(sid: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    r = await db.exam_sessions.update_one({"id": sid}, {"$set": {"paused": False, "resumed_at": now_iso()}})
+    if r.matched_count == 0: raise HTTPException(404, "Sesi tidak ditemukan")
+    return {"ok": True}
+
+@api.delete("/pengawas/session/{sid}")
+async def delete_session(sid: str, user=Depends(require_role("pengawas", "admin", "guru"))):
+    r = await db.exam_sessions.delete_one({"id": sid})
+    if r.deleted_count == 0: raise HTTPException(404, "Sesi tidak ditemukan")
     return {"ok": True}
 
 # ---------- Guru: sessions/answers ----------
@@ -827,55 +907,110 @@ async def report_nilai(package_id: str, user=Depends(require_role("guru", "admin
     p = await db.packages.find_one({"id": package_id}, {"_id": 0})
     if not p: raise HTTPException(404, "Not found")
     sessions = await db.exam_sessions.find({"package_id": package_id, "submitted": True}, {"_id": 0}).to_list(500)
+    # Get guru full user record for NIP
+    guru = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0}) or {}
+
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     width, height = A4
     _draw_kop(c, settings, height - 2*cm)
     y = height - 5*cm
     c.setFont("Helvetica-Bold", 12)
-    c.drawCentredString(width/2, y, "LAPORAN NILAI ASESMEN LITERASI DAN NUMERASI")
-    y -= 16
+    c.drawCentredString(width/2, y, "LAPORAN HASIL ASESMEN LITERASI DAN NUMERASI")
+    y -= 18
     c.setFont("Helvetica", 10)
-    c.drawCentredString(width/2, y, f"{p['name']} - Kelas {p['kelas']} - {p['mata_pelajaran']}")
-    y -= 24
-    c.setFont("Helvetica-Bold", 9)
-    c.drawString(2*cm, y, "No")
-    c.drawString(3*cm, y, "Nama Siswa")
-    c.drawString(10*cm, y, "Literasi")
-    c.drawString(13*cm, y, "Numerasi")
-    c.drawString(16*cm, y, "Nilai Akhir")
-    y -= 4; c.line(2*cm, y, width - 2*cm, y); y -= 12
-    c.setFont("Helvetica", 9)
-    nilais = []
+    c.drawString(2*cm, y, f"Mata Pelajaran : {p.get('mata_pelajaran','-')}"); y -= 14
+    c.drawString(2*cm, y, f"Kelas          : {p.get('kelas','-')}"); y -= 8
+
+    # Main scores table
+    NAVY = colors.HexColor("#0A2540"); LIGHT = colors.HexColor("#F1F5F9"); AMBER = colors.HexColor("#FEF3C7")
+    header = ["No", "Nama Siswa", "Nilai Literasi", "Nilai Numerasi", "Nilai Akhir"]
+    rows = [header]
+    nilais = []; nilais_lit = []; nilais_num = []
     for i, s in enumerate(sessions, 1):
-        if y < 4*cm: c.showPage(); y = height - 3*cm
-        c.drawString(2*cm, y, str(i))
-        c.drawString(3*cm, y, s.get("user_name", "")[:40])
-        c.drawString(10*cm, y, f"{s.get('nilai_literasi',0):.2f}")
-        c.drawString(13*cm, y, f"{s.get('nilai_numerasi',0):.2f}")
-        c.drawString(16*cm, y, f"{s.get('nilai_akhir',0):.2f}")
-        nilais.append(s.get("nilai_akhir", 0)); y -= 14
-    y -= 8; c.line(2*cm, y, width - 2*cm, y); y -= 14
-    c.setFont("Helvetica-Bold", 9)
+        nl = s.get("nilai_literasi", 0); nn = s.get("nilai_numerasi", 0); na = s.get("nilai_akhir", 0)
+        rows.append([str(i), (s.get("user_name") or "-")[:40], f"{nl:.2f}", f"{nn:.2f}", f"{na:.2f}"])
+        nilais.append(na); nilais_lit.append(nl); nilais_num.append(nn)
+    if len(rows) == 1:
+        rows.append(["-", "Belum ada peserta yang menyelesaikan", "-", "-", "-"])
+
+    t = Table(rows, colWidths=[1.2*cm, 7*cm, 3*cm, 3*cm, 2.8*cm])
+    t.setStyle(TableStyle([
+        ("GRID", (0,0), (-1,-1), 0.8, NAVY),
+        ("BACKGROUND", (0,0), (-1,0), NAVY),
+        ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
+        ("ALIGN", (0,0), (0,-1), "CENTER"),
+        ("ALIGN", (2,0), (-1,-1), "CENTER"),
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("FONTSIZE", (0,0), (-1,-1), 9),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 5),
+        ("TOPPADDING", (0,0), (-1,-1), 5),
+        ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, LIGHT]),
+    ]))
+    tw, th = t.wrap(width - 4*cm, y - 5*cm)
+    t.drawOn(c, 2*cm, y - th)
+    y = y - th - 10
+
+    # Summary table (colored) — Tertinggi / Terendah / Rata-rata
     if nilais:
-        c.drawString(2*cm, y, f"Nilai Tertinggi: {max(nilais):.2f}"); y -= 12
-        c.drawString(2*cm, y, f"Nilai Terendah: {min(nilais):.2f}"); y -= 12
-        c.drawString(2*cm, y, f"Rata-rata: {(sum(nilais)/len(nilais)):.2f}"); y -= 20
-    # signatures
+        summary = [
+            ["Keterangan", "Nilai Literasi", "Nilai Numerasi", "Nilai Akhir"],
+            ["Nilai Tertinggi", f"{max(nilais_lit):.2f}", f"{max(nilais_num):.2f}", f"{max(nilais):.2f}"],
+            ["Nilai Terendah",  f"{min(nilais_lit):.2f}", f"{min(nilais_num):.2f}", f"{min(nilais):.2f}"],
+            ["Rata-rata",       f"{sum(nilais_lit)/len(nilais_lit):.2f}", f"{sum(nilais_num)/len(nilais_num):.2f}", f"{sum(nilais)/len(nilais):.2f}"],
+        ]
+        st = Table(summary, colWidths=[4.2*cm, 3*cm, 3*cm, 2.8*cm])
+        st.setStyle(TableStyle([
+            ("GRID", (0,0), (-1,-1), 0.8, NAVY),
+            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#8B1538")),
+            ("TEXTCOLOR", (0,0), (-1,0), colors.white),
+            ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
+            ("BACKGROUND", (0,1), (0,-1), LIGHT),
+            ("FONTNAME", (0,1), (0,-1), "Helvetica-Bold"),
+            ("BACKGROUND", (-1,1), (-1,-1), AMBER),
+            ("ALIGN", (1,0), (-1,-1), "CENTER"),
+            ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+            ("FONTSIZE", (0,0), (-1,-1), 9),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 5),
+            ("TOPPADDING", (0,0), (-1,-1), 5),
+        ]))
+        sw, sh = st.wrap(width - 4*cm, y)
+        st.drawOn(c, 2*cm, y - sh)
+        y = y - sh - 30
+
+    # Signature block: LEFT (Kepala Sekolah) & RIGHT (Guru)
     tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
+    kota = settings.get("school_city") or "Purbalingga"
+    sig_top = max(y, 5.5*cm)
+    left_x = 2.5*cm
+    right_x = width - 2.5*cm
+
     c.setFont("Helvetica", 10)
-    c.drawString(2*cm, 4*cm, "Mengetahui,")
-    c.drawString(2*cm, 3.6*cm, "Kepala Sekolah")
+    c.drawString(left_x, sig_top, "Mengetahui,")
+    c.drawString(left_x, sig_top - 14, "Kepala Sekolah")
+    c.drawRightString(right_x, sig_top, f"{kota}, {tanggal}")
+    c.drawRightString(right_x, sig_top - 14, "Guru Mata Pelajaran")
+
+    # space for signature (~1.6cm) then name (bold, underlined) + NIP
+    name_y = sig_top - 14 - 1.6*cm
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(2*cm, 1.8*cm, settings.get("principal_name") or "(______________)")
+    ks_name = settings.get("principal_name") or "(______________)"
+    guru_name = user.get("name") or "(______________)"
+    c.drawString(left_x, name_y, ks_name)
+    # underline for name
+    ks_w = c.stringWidth(ks_name, "Helvetica-Bold", 10)
+    c.setLineWidth(0.5); c.line(left_x, name_y - 2, left_x + ks_w, name_y - 2)
+    c.drawRightString(right_x, name_y, guru_name)
+    gr_w = c.stringWidth(guru_name, "Helvetica-Bold", 10)
+    c.line(right_x - gr_w, name_y - 2, right_x, name_y - 2)
+
     c.setFont("Helvetica", 9)
     if settings.get("principal_nip"):
-        c.drawString(2*cm, 1.4*cm, f"NIP. {settings['principal_nip']}")
-    c.setFont("Helvetica", 10)
-    c.drawRightString(width - 2*cm, 4.4*cm, f"Pengesahan: {tanggal}")
-    c.drawRightString(width - 2*cm, 4*cm, "Guru Mata Pelajaran")
-    c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(width - 2*cm, 1.8*cm, user["name"])
+        c.drawString(left_x, name_y - 14, f"NIP. {settings['principal_nip']}")
+    if guru.get("nip"):
+        c.drawRightString(right_x, name_y - 14, f"NIP. {guru['nip']}")
+
     # footer
     c.setFont("Helvetica", 6); c.setFillColor(colors.HexColor("#8B1538"))
     c.drawCentredString(width/2, 0.8*cm, "Tim Kurikulum (App by: eka sbn Artmedia)")
@@ -1048,6 +1183,160 @@ async def report_siswa_lengkap(user=Depends(require_role("siswa"))):
     return StreamingResponse(buf, media_type="application/pdf",
         headers={"Content-Disposition": "attachment; filename=laporan_lengkap_siswa.pdf"})
 
+# ---------- Admin Laporan Hasil (per kelas grade) ----------
+def _kelas_stats(sessions):
+    """Aggregate min/max/avg for lit/num/akhir."""
+    if not sessions:
+        return {"lit": {"max": 0, "min": 0, "avg": 0}, "num": {"max": 0, "min": 0, "avg": 0}, "akhir": {"max": 0, "min": 0, "avg": 0}, "count": 0}
+    lit = [s.get("nilai_literasi", 0) for s in sessions]
+    num = [s.get("nilai_numerasi", 0) for s in sessions]
+    akh = [s.get("nilai_akhir", 0) for s in sessions]
+    n = len(sessions)
+    return {
+        "lit":   {"max": max(lit), "min": min(lit), "avg": sum(lit)/n},
+        "num":   {"max": max(num), "min": min(num), "avg": sum(num)/n},
+        "akhir": {"max": max(akh), "min": min(akh), "avg": sum(akh)/n},
+        "count": n,
+    }
+
+@api.get("/admin/laporan-hasil")
+async def admin_laporan_hasil(kelas_prefix: str, user=Depends(require_role("admin"))):
+    # kelas_prefix e.g. "7" → matches kelas starting with "7" (7A, 7B, ...)
+    pkgs = await db.packages.find({"kelas": {"$regex": f"^{kelas_prefix}"}}, {"_id": 0}).to_list(500)
+    rows = []
+    all_lit, all_num, all_akh = [], [], []
+    for p in pkgs:
+        sess = await db.exam_sessions.find({"package_id": p["id"], "submitted": True}, {"_id": 0}).to_list(500)
+        if not sess:
+            continue
+        stats = _kelas_stats(sess)
+        rows.append({
+            "package_id": p["id"], "name": p["name"], "mata_pelajaran": p["mata_pelajaran"],
+            "kelas": p["kelas"], "stats": stats,
+        })
+        for s in sess:
+            all_lit.append(s.get("nilai_literasi", 0))
+            all_num.append(s.get("nilai_numerasi", 0))
+            all_akh.append(s.get("nilai_akhir", 0))
+    def _agg(a):
+        return {"max": max(a) if a else 0, "min": min(a) if a else 0, "avg": (sum(a)/len(a)) if a else 0}
+    return {
+        "kelas_prefix": kelas_prefix,
+        "packages": rows,
+        "overall": {"lit": _agg(all_lit), "num": _agg(all_num), "akhir": _agg(all_akh), "count": len(all_lit)},
+    }
+
+@api.get("/reports/admin-laporan/{kelas_prefix}")
+async def admin_laporan_pdf(kelas_prefix: str, user=Depends(require_role("admin"))):
+    settings = await db.settings.find_one({"id": "global"}, {"_id": 0}) or {}
+    pkgs = await db.packages.find({"kelas": {"$regex": f"^{kelas_prefix}"}}, {"_id": 0}).to_list(500)
+    rows_data = []
+    all_lit, all_num, all_akh = [], [], []
+    for p in pkgs:
+        sess = await db.exam_sessions.find({"package_id": p["id"], "submitted": True}, {"_id": 0}).to_list(500)
+        if not sess: continue
+        stats = _kelas_stats(sess)
+        rows_data.append({"name": p["name"], "mata_pelajaran": p["mata_pelajaran"], "kelas": p["kelas"], "stats": stats})
+        for s in sess:
+            all_lit.append(s.get("nilai_literasi", 0)); all_num.append(s.get("nilai_numerasi", 0)); all_akh.append(s.get("nilai_akhir", 0))
+
+    from reportlab.lib.pagesizes import A4, landscape
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=landscape(A4))
+    width, height = landscape(A4)
+    _draw_kop(c, settings, height - 2*cm)
+    y = height - 5*cm
+    c.setFont("Helvetica-Bold", 13)
+    c.drawCentredString(width/2, y, f"LAPORAN HASIL ASESMEN — KELAS {kelas_prefix}")
+    y -= 22
+
+    NAVY = colors.HexColor("#0A2540"); LIGHT = colors.HexColor("#F1F5F9"); AMBER = colors.HexColor("#FEF3C7")
+    ACCENT = colors.HexColor("#8B1538")
+    # Two-row header
+    header_row1 = ["No", "Nama Paket", "Mata Pelajaran", "Kelas", "Literasi", "", "", "Numerasi", "", "", "Nilai Akhir", "", ""]
+    header_row2 = ["", "", "", "", "Tertinggi", "Terendah", "Rata-rata", "Tertinggi", "Terendah", "Rata-rata", "Tertinggi", "Terendah", "Rata-rata"]
+    rows = [header_row1, header_row2]
+    for i, r in enumerate(rows_data, 1):
+        st = r["stats"]
+        rows.append([
+            str(i), r["name"][:32], r["mata_pelajaran"][:20], r["kelas"],
+            f"{st['lit']['max']:.1f}", f"{st['lit']['min']:.1f}", f"{st['lit']['avg']:.2f}",
+            f"{st['num']['max']:.1f}", f"{st['num']['min']:.1f}", f"{st['num']['avg']:.2f}",
+            f"{st['akhir']['max']:.1f}", f"{st['akhir']['min']:.1f}", f"{st['akhir']['avg']:.2f}",
+        ])
+    if len(rows) == 2:
+        rows.append(["-", "Belum ada paket yang diujikan", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"])
+
+    col_w = [0.9*cm, 4.5*cm, 3.2*cm, 1.5*cm,
+             1.5*cm, 1.5*cm, 1.6*cm,
+             1.5*cm, 1.5*cm, 1.6*cm,
+             1.5*cm, 1.5*cm, 1.6*cm]
+    t = Table(rows, colWidths=col_w, repeatRows=2)
+    t.setStyle(TableStyle([
+        ("GRID", (0,0), (-1,-1), 0.7, NAVY),
+        ("BACKGROUND", (0,0), (-1,1), NAVY),
+        ("TEXTCOLOR", (0,0), (-1,1), colors.white),
+        ("FONTNAME", (0,0), (-1,1), "Helvetica-Bold"),
+        # Merged spans for header row 1
+        ("SPAN", (0,0), (0,1)),   # No
+        ("SPAN", (1,0), (1,1)),   # Nama Paket
+        ("SPAN", (2,0), (2,1)),   # Mapel
+        ("SPAN", (3,0), (3,1)),   # Kelas
+        ("SPAN", (4,0), (6,0)),   # Literasi
+        ("SPAN", (7,0), (9,0)),   # Numerasi
+        ("SPAN", (10,0), (12,0)), # Nilai Akhir
+        ("BACKGROUND", (4,0), (6,1), colors.HexColor("#1E3A8A")),
+        ("BACKGROUND", (7,0), (9,1), colors.HexColor("#065F46")),
+        ("BACKGROUND", (10,0), (12,1), ACCENT),
+        ("ALIGN", (0,0), (-1,-1), "CENTER"),
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("FONTSIZE", (0,0), (-1,-1), 7.5),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+        ("TOPPADDING", (0,0), (-1,-1), 4),
+        ("ROWBACKGROUNDS", (0,2), (-1,-1), [colors.white, LIGHT]),
+        ("ALIGN", (1,2), (2,-1), "LEFT"),
+        ("BACKGROUND", (10,2), (12,-1), AMBER),
+    ]))
+    tw, th = t.wrap(width - 2*cm, y)
+    t.drawOn(c, 1*cm, y - th)
+    y = y - th - 16
+
+    # Analysis row: rata-rata perolehan
+    def _agg(a):
+        return {"max": max(a) if a else 0, "min": min(a) if a else 0, "avg": (sum(a)/len(a)) if a else 0}
+    lit_a, num_a, akh_a = _agg(all_lit), _agg(all_num), _agg(all_akh)
+    c.setFont("Helvetica-Bold", 10); c.setFillColor(NAVY)
+    c.drawString(1*cm, y, f"Analisis Rata-rata (semua peserta Kelas {kelas_prefix}, n={len(all_lit)}):")
+    y -= 14
+    c.setFont("Helvetica", 9); c.setFillColor(colors.black)
+    c.drawString(1*cm, y, f"Literasi — Tertinggi: {lit_a['max']:.2f}   Terendah: {lit_a['min']:.2f}   Rata-rata: {lit_a['avg']:.2f}"); y -= 12
+    c.drawString(1*cm, y, f"Numerasi — Tertinggi: {num_a['max']:.2f}   Terendah: {num_a['min']:.2f}   Rata-rata: {num_a['avg']:.2f}"); y -= 12
+    c.drawString(1*cm, y, f"Nilai Akhir — Tertinggi: {akh_a['max']:.2f}   Terendah: {akh_a['min']:.2f}   Rata-rata: {akh_a['avg']:.2f}"); y -= 20
+
+    # Signature (right side): Kota, Tanggal, Kepala Sekolah, NIP
+    tanggal = datetime.now(timezone.utc).strftime("%d %B %Y")
+    kota = settings.get("school_city") or "Purbalingga"
+    right_x = width - 2*cm
+    sig_top = max(y, 4*cm)
+    c.setFont("Helvetica", 10)
+    c.drawRightString(right_x, sig_top, f"{kota}, {tanggal}")
+    c.drawRightString(right_x, sig_top - 14, "Kepala Sekolah")
+    name_y = sig_top - 14 - 1.6*cm
+    ks_name = settings.get("principal_name") or "(______________)"
+    c.setFont("Helvetica-Bold", 10)
+    c.drawRightString(right_x, name_y, ks_name)
+    ks_w = c.stringWidth(ks_name, "Helvetica-Bold", 10)
+    c.setLineWidth(0.5); c.line(right_x - ks_w, name_y - 2, right_x, name_y - 2)
+    if settings.get("principal_nip"):
+        c.setFont("Helvetica", 9)
+        c.drawRightString(right_x, name_y - 14, f"NIP. {settings['principal_nip']}")
+
+    c.setFont("Helvetica", 6); c.setFillColor(ACCENT)
+    c.drawCentredString(width/2, 0.7*cm, "Tim Kurikulum (App by: eka sbn Artmedia)")
+    c.save(); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename=laporan_kelas_{kelas_prefix}.pdf"})
+
 # ---------- Include Router ----------
 app.include_router(api)
 app.add_middleware(
@@ -1077,17 +1366,17 @@ async def seed():
         logger.info(f"Seeded admin: {admin_username}")
     # Seed defaults
     defaults = [
-        ("guru1", "guru123", "Budi Santoso, S.Pd.", "guru", None),
-        ("pengawas1", "pengawas123", "Siti Aminah, S.Pd.", "pengawas", None),
-        ("siswa1", "siswa123", "Andi Wijaya", "siswa", "6A"),
-        ("siswa2", "siswa123", "Rina Kartika", "siswa", "6A"),
-        ("siswa3", "siswa123", "Doni Prasetyo", "siswa", "6A"),
+        ("guru1", "guru123", "Budi Santoso, S.Pd.", "guru", None, "198501012010011003"),
+        ("pengawas1", "pengawas123", "Siti Aminah, S.Pd.", "pengawas", None, None),
+        ("siswa1", "siswa123", "Andi Wijaya", "siswa", "7A", None),
+        ("siswa2", "siswa123", "Rina Kartika", "siswa", "7A", None),
+        ("siswa3", "siswa123", "Doni Prasetyo", "siswa", "7A", None),
     ]
-    for uname, pw, name, role, kelas in defaults:
+    for uname, pw, name, role, kelas, nip in defaults:
         if not await db.users.find_one({"username": uname}):
             await db.users.insert_one({
                 "id": str(uuid.uuid4()), "username": uname, "password_hash": hash_password(pw),
-                "name": name, "role": role, "kelas": kelas, "created_at": now_iso(),
+                "name": name, "role": role, "kelas": kelas, "nip": nip, "created_at": now_iso(),
             })
     # Seed settings
     if not await db.settings.find_one({"id": "global"}):

@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useSettings } from "@/context/SettingsContext";
-import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon, FileSpreadsheet, Mail, Globe } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Upload, Trash2, Plus, Download, Palette, Package, GraduationCap, ClipboardCheck, User as UserIcon, BookOpen, CheckCircle2, XCircle, Image as ImageIcon, FileSpreadsheet, Mail, Globe, FileBarChart } from "lucide-react";
 import ImageUpload from "@/components/ImageUpload";
 
 export default function AdminPanel() {
@@ -22,12 +22,16 @@ export default function AdminPanel() {
           <TabsTrigger value="dashboard" data-testid="tab-admin-dashboard"><LayoutDashboard className="w-4 h-4 mr-2" /> Dashboard</TabsTrigger>
           <TabsTrigger value="settings" data-testid="tab-admin-settings"><Settings className="w-4 h-4 mr-2" /> Pengaturan</TabsTrigger>
           <TabsTrigger value="users" data-testid="tab-admin-users"><Users className="w-4 h-4 mr-2" /> Pengguna</TabsTrigger>
+          <TabsTrigger value="mapel" data-testid="tab-admin-mapel"><BookOpen className="w-4 h-4 mr-2" /> Mata Pelajaran</TabsTrigger>
           <TabsTrigger value="packages" data-testid="tab-admin-packages"><Package className="w-4 h-4 mr-2" /> Paket Soal</TabsTrigger>
+          <TabsTrigger value="laporan" data-testid="tab-admin-laporan"><FileBarChart className="w-4 h-4 mr-2" /> Laporan Hasil</TabsTrigger>
         </TabsList>
         <TabsContent value="dashboard"><DashboardTab /></TabsContent>
         <TabsContent value="settings"><SettingsTab /></TabsContent>
         <TabsContent value="users"><UsersTab /></TabsContent>
+        <TabsContent value="mapel"><MapelTab /></TabsContent>
         <TabsContent value="packages"><PackagesTab /></TabsContent>
+        <TabsContent value="laporan"><LaporanHasilTab /></TabsContent>
       </Tabs>
     </Layout>
   );
@@ -69,19 +73,19 @@ function DashboardTab() {
             {siswa_per_kelas.length === 0 ? (
               <div className="text-center py-8 text-slate-500 text-sm">Belum ada data siswa dengan kelas terisi</div>
             ) : (
-              <div className="flex items-end justify-around gap-3 h-[240px] pt-4">
+              <div className="space-y-2.5 py-2" data-testid="siswa-per-kelas-chart">
                 {siswa_per_kelas.map((k) => {
-                  const h = (k.count / maxK) * 100;
+                  const w = (k.count / maxK) * 100;
                   return (
-                    <div key={k.kelas} className="flex-1 flex flex-col items-center gap-2">
-                      <div className="text-sm font-bold text-slate-800">{k.count}</div>
-                      <div className="w-full flex items-end justify-center" style={{ height: "180px" }}>
-                        <div className="w-full rounded-t-md transition-all shadow-sm" style={{
-                          height: `${h}%`, minHeight: "6px",
-                          background: "linear-gradient(180deg, #1e3a8a 0%, #0A2540 100%)"
+                    <div key={k.kelas} className="flex items-center gap-3">
+                      <div className="w-20 shrink-0 text-sm font-semibold text-slate-700 text-right">Kelas {k.kelas}</div>
+                      <div className="flex-1 h-7 bg-slate-100 rounded overflow-hidden relative">
+                        <div className="h-full rounded transition-all" style={{
+                          width: `${w}%`, minWidth: "12px",
+                          background: "linear-gradient(90deg, #0A2540 0%, #1e3a8a 100%)"
                         }} title={`${k.count} siswa`} />
+                        <span className="absolute inset-y-0 right-2 flex items-center text-xs font-bold text-slate-700">{k.count}</span>
                       </div>
-                      <div className="text-xs font-semibold text-slate-700">Kelas {k.kelas}</div>
                     </div>
                   );
                 })}
@@ -126,14 +130,14 @@ function DashboardTab() {
 
 function UsersTab() {
   const [users, setUsers] = useState([]);
-  const [form, setForm] = useState({ username: "", password: "", name: "", role: "siswa", kelas: "" });
+  const [form, setForm] = useState({ username: "", password: "", name: "", role: "siswa", kelas: "", nip: "" });
   const load = async () => setUsers((await api.get("/admin/users")).data);
   useEffect(() => { load(); }, []);
   const create = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/admin/users", { ...form, kelas: form.kelas || null });
-      toast.success("Pengguna ditambahkan"); setForm({ username: "", password: "", name: "", role: "siswa", kelas: "" }); load();
+      await api.post("/admin/users", { ...form, kelas: form.kelas || null, nip: form.nip || null });
+      toast.success("Pengguna ditambahkan"); setForm({ username: "", password: "", name: "", role: "siswa", kelas: "", nip: "" }); load();
     } catch (e) { toast.error(e?.response?.data?.detail || "Gagal"); }
   };
   const del = async (id) => { if (!window.confirm("Hapus?")) return; await api.delete(`/admin/users/${id}`); load(); };
@@ -167,6 +171,7 @@ function UsersTab() {
               </Select>
             </div>
             {form.role === "siswa" && (<div><Label>Kelas</Label><Input value={form.kelas} onChange={(e) => setForm({...form, kelas: e.target.value})} placeholder="7A" /></div>)}
+            {form.role === "guru" && (<div><Label>NIP</Label><Input data-testid="input-new-nip" value={form.nip} onChange={(e) => setForm({...form, nip: e.target.value})} placeholder="198501012010011003" /></div>)}
             <Button type="submit" className="w-full" data-testid="btn-create-user"><Plus className="w-4 h-4 mr-1" /> Tambah</Button>
           </form>
           <div className="mt-6 pt-4 border-t border-slate-200 space-y-2">
@@ -186,7 +191,7 @@ function UsersTab() {
         <CardHeader><CardTitle className="text-base">Daftar Pengguna ({users.length})</CardTitle></CardHeader>
         <CardContent>
           <Table>
-            <TableHeader><TableRow><TableHead>Username</TableHead><TableHead>Nama</TableHead><TableHead>Peran</TableHead><TableHead>Kelas</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Username</TableHead><TableHead>Nama</TableHead><TableHead>Peran</TableHead><TableHead>Kelas</TableHead><TableHead>NIP</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
             <TableBody>
               {users.map((u) => (
                 <TableRow key={u.id}>
@@ -194,11 +199,63 @@ function UsersTab() {
                   <TableCell>{u.name}</TableCell>
                   <TableCell><Badge className={`${roleColor[u.role]} text-white`}>{u.role}</Badge></TableCell>
                   <TableCell>{u.kelas || "-"}</TableCell>
+                  <TableCell className="font-mono text-xs">{u.nip || "-"}</TableCell>
                   <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => del(u.id)} data-testid={`btn-del-user-${u.username}`}><Trash2 className="w-4 h-4" /></Button></TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function MapelTab() {
+  const [items, setItems] = useState([]);
+  const [name, setName] = useState("");
+  const load = async () => { try { setItems((await api.get("/mata-pelajaran")).data); } catch {} };
+  useEffect(() => { load(); }, []);
+  const add = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const fd = new FormData(); fd.append("name", name.trim());
+    try { await api.post("/admin/mata-pelajaran", fd); toast.success("Mata pelajaran ditambahkan"); setName(""); load(); }
+    catch (er) { toast.error(er?.response?.data?.detail || "Gagal"); }
+  };
+  const del = async (id) => { if (!window.confirm("Hapus mata pelajaran ini?")) return; await api.delete(`/admin/mata-pelajaran/${id}`); load(); };
+
+  return (
+    <div className="grid lg:grid-cols-3 gap-6">
+      <Card className="lg:col-span-1">
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><BookOpen className="w-4 h-4" /> Tambah Mata Pelajaran</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={add} className="space-y-3">
+            <div><Label>Nama Mata Pelajaran</Label><Input data-testid="input-new-mapel" value={name} onChange={(e) => setName(e.target.value)} placeholder="Bahasa Indonesia" /></div>
+            <Button type="submit" className="w-full" data-testid="btn-add-mapel"><Plus className="w-4 h-4 mr-1" /> Tambah</Button>
+          </form>
+          <p className="text-xs text-slate-500 mt-4">Mata pelajaran yang dibuat akan otomatis muncul sebagai pilihan dropdown saat guru membuat paket soal.</p>
+        </CardContent>
+      </Card>
+      <Card className="lg:col-span-2">
+        <CardHeader><CardTitle className="text-base">Daftar Mata Pelajaran ({items.length})</CardTitle></CardHeader>
+        <CardContent>
+          {items.length === 0 ? (
+            <div className="text-center py-8 text-slate-500 text-sm">Belum ada mata pelajaran</div>
+          ) : (
+            <Table>
+              <TableHeader><TableRow><TableHead>Nama</TableHead><TableHead>Dibuat</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {items.map((m) => (
+                  <TableRow key={m.id}>
+                    <TableCell className="font-medium">{m.name}</TableCell>
+                    <TableCell className="text-xs text-slate-500">{(m.created_at || "").slice(0, 10)}</TableCell>
+                    <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => del(m.id)} data-testid={`btn-del-mapel-${m.id}`}><Trash2 className="w-4 h-4" /></Button></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>
@@ -243,6 +300,123 @@ function PackagesTab() {
         </Table>
       </CardContent>
     </Card>
+  );
+}
+
+function LaporanHasilTab() {
+  const [kelas, setKelas] = useState("7");
+  const [data, setData] = useState(null);
+  const [selectedPid, setSelectedPid] = useState("all");
+  useEffect(() => { (async () => {
+    try { const r = await api.get(`/admin/laporan-hasil?kelas_prefix=${kelas}`); setData(r.data); setSelectedPid("all"); }
+    catch { toast.error("Gagal memuat laporan"); }
+  })(); }, [kelas]);
+
+  const displayed = selectedPid === "all" ? (data?.packages || []) : (data?.packages || []).filter((p) => p.package_id === selectedPid);
+  const fmt = (n) => (n ?? 0).toFixed(2);
+
+  return (
+    <div className="space-y-4">
+      <Tabs value={kelas} onValueChange={setKelas} className="w-full">
+        <TabsList>
+          <TabsTrigger value="7" data-testid="tab-laporan-7">Kelas 7</TabsTrigger>
+          <TabsTrigger value="8" data-testid="tab-laporan-8">Kelas 8</TabsTrigger>
+          <TabsTrigger value="9" data-testid="tab-laporan-9">Kelas 9</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-2">
+          <Label className="text-xs">Filter Paket:</Label>
+          <Select value={selectedPid} onValueChange={setSelectedPid}>
+            <SelectTrigger className="w-[380px]" data-testid="select-laporan-pkg">
+              <SelectValue placeholder="Semua paket" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua paket yang sudah diujikan ({(data?.packages || []).length})</SelectItem>
+              {(data?.packages || []).map((p) => <SelectItem key={p.package_id} value={p.package_id}>{p.name} — {p.kelas}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <a href={`${API}/reports/admin-laporan/${kelas}`} target="_blank" rel="noreferrer" data-testid={`btn-download-laporan-${kelas}`}>
+          <Button style={{ background: "#8B1538" }} className="text-white">
+            <Download className="w-4 h-4 mr-1.5" /> Download Laporan PDF (Kelas {kelas})
+          </Button>
+        </a>
+      </div>
+
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          {displayed.length === 0 ? (
+            <div className="py-12 text-center text-slate-500 text-sm">
+              Belum ada paket yang diujikan untuk Kelas {kelas}
+            </div>
+          ) : (
+            <table className="w-full text-xs border-collapse" data-testid={`laporan-table-${kelas}`}>
+              <thead>
+                <tr style={{ background: "#0A2540" }} className="text-white">
+                  <th rowSpan={2} className="border border-slate-300 p-2 w-10">No</th>
+                  <th rowSpan={2} className="border border-slate-300 p-2 text-left">Nama Paket</th>
+                  <th rowSpan={2} className="border border-slate-300 p-2 text-left">Mata Pelajaran</th>
+                  <th rowSpan={2} className="border border-slate-300 p-2">Kelas</th>
+                  <th colSpan={3} className="border border-slate-300 p-2" style={{ background: "#1E3A8A" }}>Literasi</th>
+                  <th colSpan={3} className="border border-slate-300 p-2" style={{ background: "#065F46" }}>Numerasi</th>
+                  <th colSpan={3} className="border border-slate-300 p-2" style={{ background: "#8B1538" }}>Nilai Akhir</th>
+                </tr>
+                <tr style={{ background: "#0A2540" }} className="text-white">
+                  <th className="border border-slate-300 p-1">Tertinggi</th><th className="border border-slate-300 p-1">Terendah</th><th className="border border-slate-300 p-1">Rata-rata</th>
+                  <th className="border border-slate-300 p-1">Tertinggi</th><th className="border border-slate-300 p-1">Terendah</th><th className="border border-slate-300 p-1">Rata-rata</th>
+                  <th className="border border-slate-300 p-1">Tertinggi</th><th className="border border-slate-300 p-1">Terendah</th><th className="border border-slate-300 p-1">Rata-rata</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayed.map((p, i) => (
+                  <tr key={p.package_id} className={i % 2 ? "bg-slate-50" : "bg-white"}>
+                    <td className="border border-slate-300 p-2 text-center font-mono">{i + 1}</td>
+                    <td className="border border-slate-300 p-2 font-medium">{p.name}</td>
+                    <td className="border border-slate-300 p-2">{p.mata_pelajaran}</td>
+                    <td className="border border-slate-300 p-2 text-center">{p.kelas}</td>
+                    <td className="border border-slate-300 p-1 text-center">{fmt(p.stats.lit.max)}</td>
+                    <td className="border border-slate-300 p-1 text-center">{fmt(p.stats.lit.min)}</td>
+                    <td className="border border-slate-300 p-1 text-center font-semibold">{fmt(p.stats.lit.avg)}</td>
+                    <td className="border border-slate-300 p-1 text-center">{fmt(p.stats.num.max)}</td>
+                    <td className="border border-slate-300 p-1 text-center">{fmt(p.stats.num.min)}</td>
+                    <td className="border border-slate-300 p-1 text-center font-semibold">{fmt(p.stats.num.avg)}</td>
+                    <td className="border border-slate-300 p-1 text-center" style={{ background: "#FEF3C7" }}>{fmt(p.stats.akhir.max)}</td>
+                    <td className="border border-slate-300 p-1 text-center" style={{ background: "#FEF3C7" }}>{fmt(p.stats.akhir.min)}</td>
+                    <td className="border border-slate-300 p-1 text-center font-bold" style={{ background: "#FEF3C7", color: "#8B1538" }}>{fmt(p.stats.akhir.avg)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+
+      {data?.overall && data.overall.count > 0 && (
+        <Card className="border-l-4" style={{ borderLeftColor: "#8B1538" }}>
+          <CardHeader className="pb-2"><CardTitle className="text-base flex items-center gap-2"><FileBarChart className="w-4 h-4" style={{ color: "#8B1538" }} /> Analisis Rata-rata Kelas {kelas} <Badge variant="outline">{data.overall.count} peserta</Badge></CardTitle></CardHeader>
+          <CardContent>
+            <div className="grid md:grid-cols-3 gap-4">
+              {[
+                { label: "Literasi", data: data.overall.lit, color: "#1E3A8A" },
+                { label: "Numerasi", data: data.overall.num, color: "#065F46" },
+                { label: "Nilai Akhir", data: data.overall.akhir, color: "#8B1538" },
+              ].map((g) => (
+                <div key={g.label} className="rounded-md border border-slate-200 overflow-hidden">
+                  <div className="px-3 py-2 text-white text-sm font-semibold" style={{ background: g.color }}>{g.label}</div>
+                  <div className="p-3 grid grid-cols-3 gap-2 text-center text-xs">
+                    <div><div className="text-slate-500">Tertinggi</div><div className="text-lg font-bold">{fmt(g.data.max)}</div></div>
+                    <div><div className="text-slate-500">Terendah</div><div className="text-lg font-bold">{fmt(g.data.min)}</div></div>
+                    <div><div className="text-slate-500">Rata-rata</div><div className="text-lg font-bold" style={{ color: g.color }}>{fmt(g.data.avg)}</div></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
   );
 }
 

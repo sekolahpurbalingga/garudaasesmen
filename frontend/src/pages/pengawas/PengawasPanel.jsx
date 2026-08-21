@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { AlertTriangle, RefreshCw, Eye, Shield, KeyRound, Users, PlayCircle, CheckCircle2, ClipboardX } from "lucide-react";
+import { AlertTriangle, RefreshCw, Eye, Shield, KeyRound, Users, PlayCircle, CheckCircle2, ClipboardX, PauseCircle, Play, Trash2 } from "lucide-react";
 
 export default function PengawasPanel() {
   const [pkgs, setPkgs] = useState([]);
@@ -50,6 +50,20 @@ export default function PengawasPanel() {
     const fd = new FormData(); fd.append("package_id", pkgId);
     await api.post("/pengawas/clear-violations", fd);
     toast.success("Notifikasi kecurangan dibersihkan"); loadAll();
+  };
+
+  const pauseSession = async (sid, name) => {
+    try { await api.post(`/pengawas/session/${sid}/pause`); toast.success(`Ujian ${name} dihentikan sementara`); loadAll(); }
+    catch { toast.error("Gagal menghentikan"); }
+  };
+  const resumeSession = async (sid, name) => {
+    try { await api.post(`/pengawas/session/${sid}/resume`); toast.success(`Ujian ${name} dilanjutkan`); loadAll(); }
+    catch { toast.error("Gagal melanjutkan"); }
+  };
+  const deleteSession = async (sid, name) => {
+    if (!window.confirm(`Hapus sesi ujian ${name}? Semua jawaban akan hilang dan siswa harus mulai dari awal.`)) return;
+    try { await api.delete(`/pengawas/session/${sid}`); toast.success(`Sesi ${name} dihapus`); loadAll(); }
+    catch { toast.error("Gagal menghapus"); }
   };
 
   const kindLabel = { tab_switch: "Berpindah Tab", blur: "Keluar Fokus", copy: "Menyalin", paste: "Menempel", right_click: "Klik Kanan", fullscreen_exit: "Keluar Fullscreen" };
@@ -131,13 +145,33 @@ export default function PengawasPanel() {
                         <div className="h-full transition-all" style={{ width: `${pct}%`, background: pct === 100 ? "#059669" : "#0A2540" }} />
                       </div>
                     </div>
-                    <div className="w-24 flex justify-end">
+                    <div className="w-28 flex justify-end">
                       {s.submitted ? <Badge className="bg-emerald-600">Selesai</Badge> :
-                                      <Badge variant="secondary" className="animate-pulse">Mengerjakan</Badge>}
+                        s.paused ? <Badge className="bg-amber-500 animate-pulse">Dijeda</Badge> :
+                                    <Badge variant="secondary" className="animate-pulse">Mengerjakan</Badge>}
                     </div>
-                    <div className="w-16 flex justify-end">
+                    <div className="w-14 flex justify-end">
                       {hasViol && <Badge variant="destructive" className="text-[10px]">{s.violations.length}</Badge>}
                     </div>
+                    {!s.submitted && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {s.paused ? (
+                          <Button size="sm" variant="outline" className="h-8 w-8 p-0" title="Lanjutkan"
+                            onClick={() => resumeSession(s.id, s.user_name)} data-testid={`btn-resume-${s.id}`}>
+                            <Play className="w-4 h-4 text-emerald-700" />
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" className="h-8 w-8 p-0" title="Hentikan sementara"
+                            onClick={() => pauseSession(s.id, s.user_name)} data-testid={`btn-pause-${s.id}`}>
+                            <PauseCircle className="w-4 h-4 text-amber-600" />
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" className="h-8 w-8 p-0" title="Hapus sesi"
+                          onClick={() => deleteSession(s.id, s.user_name)} data-testid={`btn-delete-${s.id}`}>
+                          <Trash2 className="w-4 h-4 text-red-600" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
