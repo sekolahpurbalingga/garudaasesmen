@@ -842,6 +842,89 @@ async def manual_grade(body: dict, user=Depends(require_role("guru", "admin"))):
     }})
     return {"ok": True}
 
+# ---------- AI Grading (Claude via Emergent LLM key) ----------
+async def _ai_grade_one(question: dict, jawaban_siswa: str) -> dict:
+    """Ask Claude to grade a single isian/uraian answer. Returns dict {suggested, feedback, max}."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    import os as _os, json as _json, re as _re
+    key = _os.environ.get("EMERGENT_LLM_KEY")
+    if not key:
+        raise HTTPException(500, "EMERGENT_LLM_KEY tidak diset di server")
+    max_score = float(question.get("score", 1.0) or 1.0)
+    bentuk = question.get("bentuk", "isian")
+    system = (
+        "Anda adalah asisten koreksi ujian sekolah Indonesia. "
+        "Anda menilai jawaban siswa (Bahasa Indonesia) secara objektif dan adil. "
+        "Untuk soal Isian Singkat, nilai penuh hanya jika jawaban benar (bisa toleransi ejaan/kapitalisasi). "
+        "Untuk soal Uraian, nilai proporsional berdasarkan kelengkapan, relevansi, dan kebenaran isi. "
+        "SELALU balas HANYA dalam JSON valid dengan struktur: "
+        '{"score": <angka 0..MAX>, "feedback": "<penjelasan singkat 1-2 kalimat>"}. '
+        "Tanpa markdown, tanpa penjelasan tambahan di luar JSON."
+    )
+    prompt = (
+        f"Bentuk soal: {'Uraian (esai)' if bentuk == 'uraian' else 'Isian Singkat'}\n"
+        f"Skor maksimum (MAX): {max_score}\n"
+        f"Pertanyaan: {question.get('teks', '')}\n"
+        f"Kunci jawaban / pedoman guru: {question.get('kunci') or '(tidak ada)'}\n"
+        f"Jawaban siswa: {jawaban_siswa or '(kosong)'}\n\n"
+        "Berikan JSON: {\"score\": angka, \"feedback\": \"...\"}"
+    )
+    chat = LlmChat(api_key=key, session_id=f"grade-{question.get('id','')}"[:64], system_message=system).with_model("anthropic", "claude-sonnet-5")
+    resp = await chat.send_message(UserMessage(text=prompt))
+    text = str(resp).strip()
+    # extract JSON
+    m = _re.search(r"\{.*\}", text, _re.DOTALL)
+    try:
+        data = _json.loads(m.group(0) if m else text)
+        sc = float(data.get("score", 0))
+        sc = max(0.0, min(sc, max_score))
+        return {"suggested": round(sc, 2), "feedback": str(data.get("feedback", ""))[:400], "max": max_score, "raw": text[:400]}
+    except Exception:
+        return {"suggested": 0.0, "feedback": f"(AI parse error) {text[:200]}", "max": max_score, "raw": text[:400]}
+
+@api.post("/guru/ai-grade-session/{sid}")
+async def ai_grade_session(sid: str, apply: bool = False, user=Depends(require_role("guru", "admin"))):
+    s = await db.exam_sessions.find_one({"id": sid}, {"_id": 0})
+    if not s: raise HTTPException(404, "Sesi tidak ditemukan")
+    qs = await db.questions.find({"package_id": s["package_id"]}, {"_id": 0}).to_list(1000)
+    qmap = {q["id"]: q for q in qs}
+    suggestions = {}
+    for qid, q in qmap.items():
+        if q["bentuk"] not in ("isian", "uraian"): continue
+        jaw = (s.get("answers") or {}).get(qid, {}).get("jawaban", "")
+        try:
+            res = await _ai_grade_one(q, jaw)
+            suggestions[qid] = res
+        except Exception as e:
+            suggestions[qid] = {"suggested": 0.0, "feedback": f"AI error: {e}", "max": float(q.get("score", 1.0)), "error": True}
+    # persist suggestions on session for later inspection
+    await db.exam_sessions.update_one({"id": sid}, {"$set": {"ai_suggestions": suggestions, "ai_graded_at": now_iso()}})
+    applied = 0
+    if apply:
+        # Apply each suggestion via internal call
+        for qid, res in suggestions.items():
+            if res.get("error"): continue
+            await manual_grade({"session_id": sid, "question_id": qid, "earned": float(res["suggested"])}, user)  # type: ignore
+            applied += 1
+    return {"ok": True, "count": len(suggestions), "applied": applied, "suggestions": suggestions}
+
+@api.post("/guru/ai-grade-one")
+async def ai_grade_one_endpoint(body: dict, user=Depends(require_role("guru", "admin"))):
+    sid = body["session_id"]; qid = body["question_id"]
+    s = await db.exam_sessions.find_one({"id": sid}, {"_id": 0})
+    if not s: raise HTTPException(404, "Sesi tidak ditemukan")
+    q = await db.questions.find_one({"id": qid}, {"_id": 0})
+    if not q: raise HTTPException(404, "Soal tidak ditemukan")
+    if q["bentuk"] not in ("isian", "uraian"):
+        raise HTTPException(400, "Bentuk soal ini tidak butuh koreksi AI (auto-graded)")
+    jaw = (s.get("answers") or {}).get(qid, {}).get("jawaban", "")
+    res = await _ai_grade_one(q, jaw)
+    # store into ai_suggestions map
+    ai = s.get("ai_suggestions") or {}
+    ai[qid] = res
+    await db.exam_sessions.update_one({"id": sid}, {"$set": {"ai_suggestions": ai}})
+    return res
+
 @api.get("/guru/answers-excel")
 async def answers_excel(package_id: str, user=Depends(require_role("guru", "admin"))):
     sessions = await db.exam_sessions.find({"package_id": package_id}, {"_id": 0}).to_list(500)

@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3, ImagePlus, Clock3, Send } from "lucide-react";
+import { Package, FileText, ClipboardList, Plus, Upload, Download, Trash2, Edit, Copy, FileSpreadsheet, AlertTriangle, BarChart3, ImagePlus, Clock3, Send, Sparkles, CheckCircle2 } from "lucide-react";
 import ImageUpload from "@/components/ImageUpload";
 
 export default function GuruPanel() {
@@ -411,6 +411,8 @@ function AnswersTabView() {
   const [sessions, setSessions] = useState([]);
   const [qs, setQs] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiPerQ, setAiPerQ] = useState({});
 
   useEffect(() => { (async () => setPkgs((await api.get("/packages")).data))(); }, []);
   useEffect(() => {
@@ -422,11 +424,38 @@ function AnswersTabView() {
   }, [pid]);
 
   const reload = async () => setSessions((await api.get(`/guru/sessions?package_id=${pid}`)).data);
+  const refreshSelected = async (sid) => {
+    if (selected?.id !== sid) return;
+    const r = await api.get(`/exam/session/${sid}`); setSelected(r.data);
+  };
   const grade = async (session_id, question_id, earned) => {
     await api.post("/guru/manual-grade", { session_id, question_id, earned: parseFloat(earned) });
     toast.success("Nilai disimpan"); reload();
-    if (selected?.id === session_id) { const s = await api.get(`/exam/session/${session_id}`); setSelected(s.data); }
+    await refreshSelected(session_id);
   };
+
+  const aiGradeOne = async (qid) => {
+    if (!selected) return;
+    setAiPerQ((m) => ({ ...m, [qid]: { loading: true } }));
+    try {
+      const r = await api.post("/guru/ai-grade-one", { session_id: selected.id, question_id: qid });
+      toast.success(`Saran AI: ${r.data.suggested} / ${r.data.max}`);
+      await refreshSelected(selected.id);
+    } catch (e) { toast.error(e?.response?.data?.detail || "AI gagal"); }
+    finally { setAiPerQ((m) => ({ ...m, [qid]: { loading: false } })); }
+  };
+  const aiGradeAll = async (applyAll = false) => {
+    if (!selected) return;
+    setAiLoading(true);
+    try {
+      const r = await api.post(`/guru/ai-grade-session/${selected.id}?apply=${applyAll}`);
+      toast.success(`AI selesai: ${r.data.count} soal ${applyAll ? `(${r.data.applied} diterapkan)` : "disarankan"}`);
+      await refreshSelected(selected.id); reload();
+    } catch (e) { toast.error(e?.response?.data?.detail || "AI gagal"); }
+    finally { setAiLoading(false); }
+  };
+
+  const needsAI = qs.filter((q) => q.bentuk === "isian" || q.bentuk === "uraian").length;
 
   return (
     <div className="space-y-4">
@@ -462,28 +491,73 @@ function AnswersTabView() {
           </CardContent>
         </Card>
       )}
-      <Dialog open={!!selected} onOpenChange={(o)=>{if (!o) setSelected(null);}}>
+      <Dialog open={!!selected} onOpenChange={(o)=>{if (!o) { setSelected(null); setAiPerQ({}); }}}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Jawaban {selected?.user_name}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              Jawaban {selected?.user_name}
+              {needsAI > 0 && <Badge variant="outline" className="ml-2 text-[10px]">{needsAI} soal butuh koreksi</Badge>}
+            </DialogTitle>
+          </DialogHeader>
+          {needsAI > 0 && (
+            <div className="p-3 rounded-md border border-purple-200 bg-purple-50 flex items-center gap-3 flex-wrap" data-testid="ai-banner">
+              <Sparkles className="w-5 h-5 text-purple-600 shrink-0" />
+              <div className="flex-1 min-w-[200px]">
+                <div className="text-sm font-semibold text-purple-900">Koreksi Otomatis dengan AI</div>
+                <div className="text-xs text-purple-700">AI (Claude Sonnet 5) akan menyarankan skor untuk soal Isian Singkat & Uraian. Anda tetap bisa menimpa secara manual.</div>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => aiGradeAll(false)} disabled={aiLoading} data-testid="btn-ai-suggest-all">
+                {aiLoading ? "Menganalisis…" : <><Sparkles className="w-4 h-4 mr-1" /> Sarankan Semua</>}
+              </Button>
+              <Button size="sm" style={{ background: "#7C3AED", color: "white" }} onClick={() => { if (window.confirm("Terapkan semua nilai saran AI? Anda tetap bisa edit manual setelahnya.")) aiGradeAll(true); }} disabled={aiLoading} data-testid="btn-ai-apply-all">
+                <CheckCircle2 className="w-4 h-4 mr-1" /> Terapkan Semua
+              </Button>
+            </div>
+          )}
           <div className="space-y-3">
             {qs.map((q) => {
               const a = selected?.answers?.[q.id] || {};
               const pg = selected?.grade?.per_question?.[q.id] || {};
+              const ai = selected?.ai_suggestions?.[q.id];
+              const canAI = q.bentuk === "isian" || q.bentuk === "uraian";
+              const busy = aiPerQ[q.id]?.loading;
               return (
                 <div key={q.id} className="p-3 border border-slate-200 rounded-md">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <Badge variant="outline" className="text-[10px]">No {q.nomor}</Badge>
                     <Badge variant="secondary" className="text-[10px]">{q.kelompok}</Badge>
                     <Badge variant="secondary" className="text-[10px]">{q.bentuk}</Badge>
                     {pg.manual && <Badge variant="destructive" className="text-[10px]">Perlu Koreksi</Badge>}
+                    {ai && <Badge className="text-[10px] bg-purple-600"><Sparkles className="w-2.5 h-2.5 mr-0.5" /> AI: {ai.suggested}/{ai.max}</Badge>}
                   </div>
                   <div className="text-sm mb-1">{q.teks}</div>
                   <div className="text-sm text-slate-700 bg-slate-50 p-2 rounded">Jawaban: <span className="font-mono">{a.jawaban || "-"}</span></div>
-                  {q.bentuk !== "pg" && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <Label className="text-xs">Nilai (max {q.score}):</Label>
-                      <Input type="number" step="0.5" max={q.score} min={0} defaultValue={pg.earned || 0}
-                             className="w-24 h-8" onBlur={(e) => grade(selected.id, q.id, e.target.value)} data-testid={`grade-${q.id}`} />
+                  {q.bentuk !== "pg" && q.bentuk !== "benar_salah" && q.bentuk !== "checkbox" && (
+                    <div className="mt-2 space-y-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Label className="text-xs">Nilai (max {q.score}):</Label>
+                        <Input type="number" step="0.5" max={q.score} min={0} defaultValue={pg.earned || 0}
+                               key={`${q.id}-${pg.earned || 0}`}
+                               className="w-24 h-8" onBlur={(e) => grade(selected.id, q.id, e.target.value)} data-testid={`grade-${q.id}`} />
+                        {canAI && (
+                          <>
+                            <Button size="sm" variant="outline" className="h-8" onClick={() => aiGradeOne(q.id)} disabled={busy} data-testid={`btn-ai-one-${q.id}`}>
+                              {busy ? "…" : <><Sparkles className="w-3.5 h-3.5 mr-1 text-purple-600" /> Saran AI</>}
+                            </Button>
+                            {ai && (
+                              <Button size="sm" className="h-8" style={{ background: "#7C3AED", color: "white" }}
+                                      onClick={() => grade(selected.id, q.id, ai.suggested)} data-testid={`btn-ai-apply-${q.id}`}>
+                                Terapkan {ai.suggested}
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      {ai?.feedback && (
+                        <div className="text-xs text-purple-900 bg-purple-50 border border-purple-200 rounded p-2">
+                          <b className="text-purple-700">Umpan balik AI:</b> {ai.feedback}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
